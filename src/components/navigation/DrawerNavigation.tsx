@@ -12,7 +12,10 @@ import {
   Animated,
   Easing,
   PanResponder,
+  StatusBar,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../theme/colors';
 import { Icon, IconName } from '../common/Icon';
 import { HospitalLogo } from '../common/HospitalLogo';
@@ -34,6 +37,16 @@ export const DrawerNavigation: React.FC = () => {
     logout,
     openBookingModal,
   } = useApp();
+
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 20
+  );
+  const bottomInset = Math.max(
+    insets.bottom,
+    Platform.OS === 'android' ? 12 : 10
+  );
 
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -233,15 +246,12 @@ export const DrawerNavigation: React.FC = () => {
     },
   ];
 
-  if (!isDrawerOpen || activeRole !== 'ADMIN') {
-    return null;
-  }
-
   return (
     <Modal
-      visible={isDrawerOpen}
+      visible={Boolean(isDrawerOpen && activeRole === 'ADMIN')}
       transparent
       animationType="none"
+      statusBarTranslucent={true}
       onRequestClose={closeDrawer}
     >
       <View style={styles.modalOverlay}>
@@ -264,8 +274,8 @@ export const DrawerNavigation: React.FC = () => {
             },
           ]}
         >
-          {/* Header Profile Section */}
-          <View style={styles.drawerHeader}>
+          {/* Header Profile Section with Safe Top Inset */}
+          <View style={[styles.drawerHeader, { paddingTop: topInset + 10 }]}>
             <View style={styles.brandRow}>
               <HospitalLogo size={34} badgeBg="#FFFFFF" color={colors.primary} />
               <View style={styles.brandTextWrap}>
@@ -496,8 +506,8 @@ export const DrawerNavigation: React.FC = () => {
             </TouchableOpacity>
           </ScrollView>
 
-          {/* Drawer Footer */}
-          <View style={styles.drawerFooter}>
+          {/* Drawer Footer with Safe Bottom Inset */}
+          <View style={[styles.drawerFooter, { paddingBottom: bottomInset + 8 }]}>
             <TouchableOpacity
               style={styles.logoutBtn}
               activeOpacity={0.8}

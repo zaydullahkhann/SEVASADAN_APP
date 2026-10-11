@@ -8,6 +8,10 @@ import {
   TextInput,
   Modal,
   Alert,
+  RefreshControl,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -19,6 +23,16 @@ import { DoctorAvatar } from '../../components/common/DoctorAvatar';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
 import { Button } from '../../components/common/Button';
+
+const ADMIN_MODULE_TABS = [
+  { id: 'admin_overview', label: 'Overview', icon: 'activity' },
+  { id: 'admin_branches', label: 'Branches', icon: 'hospital' },
+  { id: 'admin_doctors', label: 'Doctors', icon: 'stethoscope' },
+  { id: 'admin_staff', label: 'Staff', icon: 'users' },
+  { id: 'admin_services', label: 'Services', icon: 'prescription' },
+  { id: 'admin_revenue', label: 'Revenue', icon: 'receipt' },
+  { id: 'admin_emr', label: 'EMR Logs', icon: 'calendar' },
+] as const;
 
 export const AdminDashboardScreen: React.FC = () => {
   const {
@@ -40,16 +54,25 @@ export const AdminDashboardScreen: React.FC = () => {
     addCareService,
     updateCareService,
     deleteCareService,
+    revenueAuditSummary,
+    adminDashboardStats,
     revenueRecords,
     updateRevenueStatus,
     emrLogs,
     openDrawer,
+    isRefreshing,
+    isSyncing,
+    refreshAll,
   } = useApp();
 
   // Search & Filter States
   const [doctorSearch, setDoctorSearch] = useState('');
+  const [branchSearch, setBranchSearch] = useState('');
+  const [staffSearch, setStaffSearch] = useState('');
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [transactionSearch, setTransactionSearch] = useState('');
   const [emrSearch, setEmrSearch] = useState('');
-  const [emrFilter, setEmrFilter] = useState<'ALL' | 'CONFIRMED' | 'COMPLETED'>('ALL');
+  const [emrFilter, setEmrFilter] = useState<'ALL' | 'CONFIRMED' | 'COMPLETED' | 'RESCHEDULED' | 'PENDING'>('ALL');
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<string>('ALL');
 
   // Modals States
@@ -83,6 +106,7 @@ export const AdminDashboardScreen: React.FC = () => {
   });
 
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
+  const [isStaffSubmitting, setIsStaffSubmitting] = useState(false);
   const [editingStaff, setEditingStaff] = useState<DeskStaff | null>(null);
   const [staffForm, setStaffForm] = useState({
     name: '',
@@ -102,15 +126,38 @@ export const AdminDashboardScreen: React.FC = () => {
     turnaroundTime: '2 Hours',
   });
 
-  // Financial Metrics Calculation
-  const totalRevenue = revenueRecords.reduce((sum, r) => sum + r.amount, 0);
-  const cashRevenue = revenueRecords
-    .filter((r) => r.method === 'CASH')
-    .reduce((sum, r) => sum + r.amount, 0);
-  const onlineRevenue = revenueRecords
-    .filter((r) => r.method === 'ONLINE_UPI' || r.method === 'NET_BANKING')
-    .reduce((sum, r) => sum + r.amount, 0);
-  const totalConsultations = emrLogs.length;
+  // Financial & Operational Metrics (from /admin/dashboard-stats or live records)
+  const totalRevenue = adminDashboardStats != null
+    ? adminDashboardStats.totalNetworkRevenue
+    : (revenueAuditSummary.totalGrossRevenue > 0
+        ? revenueAuditSummary.totalGrossRevenue
+        : revenueRecords.reduce((sum, r) => sum + r.amount, 0));
+
+  const cashRevenue = adminDashboardStats != null
+    ? adminDashboardStats.cashRevenue
+    : (revenueAuditSummary.offlineCash > 0
+        ? revenueAuditSummary.offlineCash
+        : revenueRecords.filter((r) => r.method === 'CASH').reduce((sum, r) => sum + r.amount, 0));
+
+  const onlineRevenue = adminDashboardStats != null
+    ? adminDashboardStats.onlineRevenue
+    : (revenueAuditSummary.onlineCollections > 0
+        ? revenueAuditSummary.onlineCollections
+        : revenueRecords
+            .filter((r) => r.method === 'ONLINE' || r.method === 'ONLINE_UPI' || r.method === 'NET_BANKING')
+            .reduce((sum, r) => sum + r.amount, 0));
+
+  const totalConsultations = adminDashboardStats != null
+    ? adminDashboardStats.totalConsultations
+    : emrLogs.length;
+
+  const activeBranchesCount = adminDashboardStats != null
+    ? adminDashboardStats.activeBranchesCount
+    : adminBranches.length;
+
+  const activeDoctorsCount = adminDashboardStats != null
+    ? adminDashboardStats.activeDoctorsCount
+    : adminDoctors.length;
 
   // --- BRANCH HANDLERS ---
   const handleOpenAddBranch = () => {
@@ -143,7 +190,7 @@ export const AdminDashboardScreen: React.FC = () => {
     setIsBranchModalOpen(true);
   };
 
-  const handleSaveBranch = () => {
+  const handleSaveBranch = async () => {
     if (!branchForm.name.trim() || !branchForm.shortName.trim()) {
       Alert.alert('Required', 'Please enter branch name and short name.');
       return;
@@ -168,10 +215,10 @@ export const AdminDashboardScreen: React.FC = () => {
     };
 
     if (editingBranch) {
-      updateAdminBranch(branchData);
+      await updateAdminBranch(branchData);
       Alert.alert('Updated', 'Branch information updated successfully.');
     } else {
-      addAdminBranch(branchData);
+      await addAdminBranch(branchData);
       Alert.alert('Success', 'New hospital branch added.');
     }
     setIsBranchModalOpen(false);
@@ -214,7 +261,7 @@ export const AdminDashboardScreen: React.FC = () => {
     setIsDoctorModalOpen(true);
   };
 
-  const handleSaveDoctor = () => {
+  const handleSaveDoctor = async () => {
     if (!doctorForm.name.trim()) {
       Alert.alert('Required', 'Please enter doctor name.');
       return;
@@ -245,10 +292,10 @@ export const AdminDashboardScreen: React.FC = () => {
     };
 
     if (editingDoctor) {
-      updateAdminDoctor(docData);
+      await updateAdminDoctor(docData);
       Alert.alert('Updated', 'Doctor roster profile updated.');
     } else {
-      addAdminDoctor(docData);
+      await addAdminDoctor(docData);
       Alert.alert('Success', 'New Doctor registered to Hospital Roster.');
     }
     setIsDoctorModalOpen(false);
@@ -279,32 +326,52 @@ export const AdminDashboardScreen: React.FC = () => {
     setIsStaffModalOpen(true);
   };
 
-  const handleSaveStaff = () => {
+  const handleSaveStaff = async () => {
     if (!staffForm.name.trim() || !staffForm.email.trim()) {
-      Alert.alert('Required', 'Please enter employee name and email ID.');
+      Alert.alert('Required Fields', 'Please enter staff member full name and login email ID.');
       return;
     }
+
+    const cleanPhone = staffForm.phone.replace(/\D/g, '');
+    if (!cleanPhone || cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone)) {
+      Alert.alert('Invalid Mobile Number', 'Please enter a valid 10-digit Indian mobile number (starts with 6-9).');
+      return;
+    }
+
     const branch = adminBranches.find((b) => b.id === staffForm.clinicId);
     const staffData: DeskStaff = {
       id: editingStaff ? editingStaff.id : `staff-${Date.now()}`,
       name: staffForm.name.trim(),
       email: staffForm.email.trim().toLowerCase(),
-      phone: staffForm.phone.trim(),
+      phone: cleanPhone,
       clinicId: staffForm.clinicId,
       clinicName: branch ? branch.name : 'Rajgarh Branch',
-      roleTitle: staffForm.roleTitle.trim(),
+      roleTitle: staffForm.roleTitle.trim() || 'Front Desk Executive',
       status: editingStaff ? editingStaff.status : 'ACTIVE',
       joinedDate: editingStaff ? editingStaff.joinedDate : 'Today',
     };
 
-    if (editingStaff) {
-      updateDeskStaff(staffData);
-      Alert.alert('Updated', 'Desk Staff profile updated.');
-    } else {
-      addDeskStaff(staffData);
-      Alert.alert('Success', 'New Reception Staff member registered.');
+    setIsStaffSubmitting(true);
+    try {
+      if (editingStaff) {
+        await updateDeskStaff(staffData);
+        Alert.alert('Staff Profile Updated', `Desk Staff member ${staffData.name} profile has been updated.`);
+      } else {
+        await addDeskStaff(staffData);
+        Alert.alert(
+          'Staff Registered Successfully',
+          `New Reception Staff ${staffData.name} has been created.\n\nPortal login credentials have been dispatched to ${staffData.email}.`
+        );
+      }
+      setIsStaffModalOpen(false);
+    } catch (err: any) {
+      Alert.alert(
+        'Staff Operation Failed',
+        err?.response?.data?.message || err?.message || 'Failed to process staff member. Please check details and try again.'
+      );
+    } finally {
+      setIsStaffSubmitting(false);
     }
-    setIsStaffModalOpen(false);
   };
 
   // --- CARE SERVICE HANDLERS ---
@@ -332,7 +399,7 @@ export const AdminDashboardScreen: React.FC = () => {
     setIsServiceModalOpen(true);
   };
 
-  const handleSaveService = () => {
+  const handleSaveService = async () => {
     if (!serviceForm.name.trim()) {
       Alert.alert('Required', 'Please enter test/service name.');
       return;
@@ -349,10 +416,10 @@ export const AdminDashboardScreen: React.FC = () => {
     };
 
     if (editingService) {
-      updateCareService(srvData);
+      await updateCareService(srvData);
       Alert.alert('Updated', 'Service catalog item updated.');
     } else {
-      addCareService(srvData);
+      await addCareService(srvData);
       Alert.alert('Success', 'New Test / Service added to catalog.');
     }
     setIsServiceModalOpen(false);
@@ -396,7 +463,7 @@ export const AdminDashboardScreen: React.FC = () => {
             <Icon name="hospital" size={14} color="#10B981" />
           </View>
           <Text style={[styles.kpiValue, { color: '#047857' }]}>
-            {adminBranches.length}
+            {activeBranchesCount}
           </Text>
           <Text style={styles.kpiSubText}>Rajgarh, Sarangpur & Shujalpur</Text>
         </CompactCard>
@@ -407,11 +474,45 @@ export const AdminDashboardScreen: React.FC = () => {
             <Icon name="stethoscope" size={14} color="#F59E0B" />
           </View>
           <Text style={[styles.kpiValue, { color: '#B45309' }]}>
-            {adminDoctors.length}
+            {activeDoctorsCount}
           </Text>
           <Text style={styles.kpiSubText}>Board Certified Specialists</Text>
         </CompactCard>
       </View>
+
+      {/* Appointment Lifecycle Breakdown (from /admin/dashboard-stats) */}
+      {adminDashboardStats != null && (
+        <CompactCard style={styles.aptSummaryCard} borderAccent="#0284C7">
+          <View style={styles.aptSummaryHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.aptSummaryTitle}>APPOINTMENTS OVERVIEW</Text>
+              <Text style={styles.aptSummarySub}>Total Bookings: {adminDashboardStats.totalBookedAppointments}</Text>
+            </View>
+            <View style={styles.aptTotalBadge}>
+              <Text style={styles.aptTotalBadgeText}>{adminDashboardStats.totalBookedAppointments} BOOKED</Text>
+            </View>
+          </View>
+
+          <View style={styles.aptSummaryGrid}>
+            <View style={styles.aptSummaryItem}>
+              <Text style={[styles.aptSummaryNum, { color: '#047857' }]}>{adminDashboardStats.totalConfirmedAppointments}</Text>
+              <Text style={styles.aptSummaryLbl}>Confirmed</Text>
+            </View>
+            <View style={styles.aptSummaryItem}>
+              <Text style={[styles.aptSummaryNum, { color: '#0284C7' }]}>{adminDashboardStats.totalCompletedAppointments}</Text>
+              <Text style={styles.aptSummaryLbl}>Completed</Text>
+            </View>
+            <View style={styles.aptSummaryItem}>
+              <Text style={[styles.aptSummaryNum, { color: '#D97706' }]}>{adminDashboardStats.totalRescheduledAppointments}</Text>
+              <Text style={styles.aptSummaryLbl}>Rescheduled</Text>
+            </View>
+            <View style={styles.aptSummaryItem}>
+              <Text style={[styles.aptSummaryNum, { color: '#DC2626' }]}>{adminDashboardStats.totalCancelledAppointments}</Text>
+              <Text style={styles.aptSummaryLbl}>Cancelled</Text>
+            </View>
+          </View>
+        </CompactCard>
+      )}
 
       {/* Quick Action Buttons */}
       <View style={styles.sectionHeader}>
@@ -526,6 +627,13 @@ export const AdminDashboardScreen: React.FC = () => {
   // ----------------------------------------------------
   // RENDER 2: BRANCHES & OPD TAB
   // ----------------------------------------------------
+  const filteredBranches = adminBranches.filter((b) =>
+    b.name.toLowerCase().includes(branchSearch.toLowerCase()) ||
+    b.city.toLowerCase().includes(branchSearch.toLowerCase()) ||
+    b.address.toLowerCase().includes(branchSearch.toLowerCase()) ||
+    (b.tokenPrefix && b.tokenPrefix.toLowerCase().includes(branchSearch.toLowerCase()))
+  );
+
   const renderBranches = () => (
     <View style={styles.tabContent}>
       <View style={styles.sectionHeaderRow}>
@@ -544,7 +652,24 @@ export const AdminDashboardScreen: React.FC = () => {
         />
       </View>
 
-      {adminBranches.map((b) => (
+      {/* Search Bar */}
+      <View style={styles.searchBarWrap}>
+        <Icon name="search" size={14} color={colors.textMuted} />
+        <TextInput
+          placeholder="Search branch by name, city or address..."
+          value={branchSearch}
+          onChangeText={setBranchSearch}
+          style={styles.searchInput}
+          placeholderTextColor="#64748B"
+        />
+        {branchSearch.length > 0 && (
+          <TouchableOpacity onPress={() => setBranchSearch('')}>
+            <Icon name="close" size={12} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {filteredBranches.map((b) => (
         <CompactCard key={b.id} style={styles.adminBranchCard} borderAccent={colors.primary}>
           <View style={styles.branchCardHeader}>
             <View style={{ flex: 1 }}>
@@ -636,7 +761,7 @@ export const AdminDashboardScreen: React.FC = () => {
           value={doctorSearch}
           onChangeText={setDoctorSearch}
           style={styles.searchInput}
-          placeholderTextColor={colors.textLight}
+          placeholderTextColor="#64748B"
         />
         {doctorSearch.length > 0 && (
           <TouchableOpacity onPress={() => setDoctorSearch('')}>
@@ -725,6 +850,29 @@ export const AdminDashboardScreen: React.FC = () => {
   // ----------------------------------------------------
   // RENDER 4: DESK STAFF TAB
   // ----------------------------------------------------
+  const filteredStaff = deskStaffList.filter((staff) =>
+    staff.name.toLowerCase().includes(staffSearch.toLowerCase()) ||
+    staff.email.toLowerCase().includes(staffSearch.toLowerCase()) ||
+    staff.phone.includes(staffSearch) ||
+    (staff.clinicName && staff.clinicName.toLowerCase().includes(staffSearch.toLowerCase()))
+  );
+
+  const getStaffBranchDisplayName = (staff: DeskStaff) => {
+    const branchObj = adminBranches.find(
+      (b) =>
+        b.id === staff.clinicId ||
+        b.id === (staff as any).branch ||
+        b.name.toLowerCase() === (staff.clinicName || '').toLowerCase()
+    );
+    if (branchObj) {
+      return branchObj.name.toUpperCase();
+    }
+    if (staff.clinicName && staff.clinicName.length < 30) {
+      return staff.clinicName.toUpperCase();
+    }
+    return 'SARANGPUR BRANCH';
+  };
+
   const renderDeskStaff = () => (
     <View style={styles.tabContent}>
       <View style={styles.sectionHeaderRow}>
@@ -743,62 +891,114 @@ export const AdminDashboardScreen: React.FC = () => {
         />
       </View>
 
-      {deskStaffList.map((staff) => (
-        <CompactCard key={staff.id} style={styles.staffCard} borderAccent="#F59E0B">
-          <View style={styles.staffHeader}>
-            <View style={styles.staffAvatar}>
-              <Icon name="user" size={18} color="#D97706" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.staffNameRow}>
-                <Text style={styles.staffName}>{staff.name}</Text>
-                <Badge label={staff.status} variant="success" size="sm" />
-              </View>
-              <Text style={styles.staffRole}>{staff.roleTitle}</Text>
-            </View>
-          </View>
+      {/* Search Bar */}
+      <View style={styles.searchBarWrap}>
+        <Icon name="search" size={14} color={colors.textMuted} />
+        <TextInput
+          placeholder="Search staff by name, email, phone or branch..."
+          value={staffSearch}
+          onChangeText={setStaffSearch}
+          style={styles.searchInput}
+          placeholderTextColor="#64748B"
+        />
+        {staffSearch.length > 0 && (
+          <TouchableOpacity onPress={() => setStaffSearch('')}>
+            <Icon name="close" size={12} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
+      </View>
 
-          <View style={styles.staffDetailsBox}>
-            <View style={styles.staffDetailRow}>
-              <Text style={styles.staffDetailLbl}>Login Email:</Text>
-              <Text style={styles.staffDetailVal}>{staff.email}</Text>
-            </View>
-            <View style={styles.staffDetailRow}>
-              <Text style={styles.staffDetailLbl}>Phone Number:</Text>
-              <Text style={styles.staffDetailVal}>+91 {staff.phone}</Text>
-            </View>
-            <View style={styles.staffDetailRow}>
-              <Text style={styles.staffDetailLbl}>Assigned Center:</Text>
-              <Text style={[styles.staffDetailVal, { color: colors.primary, fontWeight: '700' }]}>
-                {staff.clinicName}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.cardActionsRow}>
-            <Button
-              title="Edit Staff"
-              onPress={() => handleOpenEditStaff(staff)}
-              variant="outline"
-              size="sm"
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Remove"
-              onPress={() => {
-                Alert.alert('Remove Staff', `Delete ${staff.name} from reception staff?`, [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete', style: 'destructive', onPress: () => deleteDeskStaff(staff.id) },
-                ]);
-              }}
-              variant="danger-outline"
-              size="sm"
-              icon="trash"
-              style={{ flex: 0.8 }}
-            />
-          </View>
+      {/* Staff Mobile Cards */}
+      {filteredStaff.length === 0 ? (
+        <CompactCard style={styles.emptyCard}>
+          <Text style={styles.emptyTableText}>No staff records found</Text>
         </CompactCard>
-      ))}
+      ) : (
+        filteredStaff.map((staff) => {
+          const initial = staff.name ? staff.name.trim().charAt(0).toUpperCase() : 'S';
+          const branchName = getStaffBranchDisplayName(staff);
+
+          return (
+            <CompactCard key={staff.id} style={styles.staffMobileCard} borderAccent="#F59E0B">
+              {/* Header: Avatar, Name, Branch Pill, and Action Icons */}
+              <View style={styles.staffCardHeader}>
+                <View style={styles.staffAvatarCircle}>
+                  <Text style={styles.staffAvatarInitial}>{initial}</Text>
+                </View>
+
+                <View style={{ flex: 1, marginHorizontal: 10 }}>
+                  <Text style={styles.staffMobileName} numberOfLines={1}>
+                    {staff.name}
+                  </Text>
+                  <View style={styles.staffBranchPill}>
+                    <Text style={styles.staffBranchPillText} numberOfLines={1}>
+                      {branchName}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.staffActionGroup}>
+                  <TouchableOpacity
+                    onPress={() => handleOpenEditStaff(staff)}
+                    style={styles.staffEditBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Icon name="edit-2" size={15} color="#B45309" />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      Alert.alert('Remove Staff', `Delete ${staff.name} from reception staff?`, [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Delete',
+                          style: 'destructive',
+                          onPress: async () => {
+                            try {
+                              await deleteDeskStaff(staff.id);
+                              Alert.alert('Staff Deleted', `${staff.name} has been removed from desk staff roster.`);
+                            } catch (err: any) {
+                              Alert.alert('Delete Failed', err?.message || 'Failed to remove staff member.');
+                            }
+                          },
+                        },
+                      ]);
+                    }}
+                    style={styles.staffDeleteBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Icon name="trash-2" size={15} color="#DC2626" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Details Box */}
+              <View style={styles.staffInfoBox}>
+                <View style={styles.staffInfoRow}>
+                  <Text style={styles.staffInfoLabel}>EMAIL ADDRESS</Text>
+                  <Text style={styles.staffInfoValue} numberOfLines={1}>
+                    {staff.email}
+                  </Text>
+                </View>
+
+                <View style={styles.staffInfoRow}>
+                  <Text style={styles.staffInfoLabel}>LOGIN ID</Text>
+                  <Text style={[styles.staffInfoValue, { color: '#9A3412', fontWeight: '600' }]} numberOfLines={1}>
+                    {staff.email}
+                  </Text>
+                </View>
+
+                <View style={[styles.staffInfoRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                  <Text style={styles.staffInfoLabel}>PHONE NUMBER</Text>
+                  <Text style={[styles.staffInfoValue, { color: '#0F172A', fontWeight: '700' }]} numberOfLines={1}>
+                    {staff.phone || '—'}
+                  </Text>
+                </View>
+              </View>
+            </CompactCard>
+          );
+        })
+      )}
     </View>
   );
 
@@ -806,8 +1006,13 @@ export const AdminDashboardScreen: React.FC = () => {
   // RENDER 5: LAB & CARE SERVICES TAB
   // ----------------------------------------------------
   const filteredServices = careServices.filter((s) => {
-    if (serviceCategoryFilter === 'ALL') return true;
-    return s.category === serviceCategoryFilter;
+    const matchesCategory =
+      serviceCategoryFilter === 'ALL' || s.category === serviceCategoryFilter;
+    const matchesSearch =
+      s.name.toLowerCase().includes(serviceSearch.toLowerCase()) ||
+      (s.description && s.description.toLowerCase().includes(serviceSearch.toLowerCase())) ||
+      s.category.toLowerCase().includes(serviceSearch.toLowerCase());
+    return matchesCategory && matchesSearch;
   });
 
   const categories = ['ALL', 'DIAGNOSTICS', 'PHARMACY', 'LABORATORY', 'CLINICAL'];
@@ -828,6 +1033,23 @@ export const AdminDashboardScreen: React.FC = () => {
           size="sm"
           icon="plus"
         />
+      </View>
+
+      {/* Search Bar */}
+      <View style={styles.searchBarWrap}>
+        <Icon name="search" size={14} color={colors.textMuted} />
+        <TextInput
+          placeholder="Search test, package, medicine or diagnostic..."
+          value={serviceSearch}
+          onChangeText={setServiceSearch}
+          style={styles.searchInput}
+          placeholderTextColor="#64748B"
+        />
+        {serviceSearch.length > 0 && (
+          <TouchableOpacity onPress={() => setServiceSearch('')}>
+            <Icon name="close" size={12} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Category Pills */}
@@ -909,6 +1131,29 @@ export const AdminDashboardScreen: React.FC = () => {
   // ----------------------------------------------------
   // RENDER 6: REVENUE AUDIT TAB
   // ----------------------------------------------------
+  const displayGrossRevenue = revenueAuditSummary.totalGrossRevenue > 0
+    ? revenueAuditSummary.totalGrossRevenue
+    : totalRevenue;
+  const displayOnlineRevenue = revenueAuditSummary.onlineCollections > 0
+    ? revenueAuditSummary.onlineCollections
+    : onlineRevenue;
+  const displayCashRevenue = revenueAuditSummary.offlineCash > 0
+    ? revenueAuditSummary.offlineCash
+    : cashRevenue;
+
+  const filteredTransactions = revenueRecords.filter((rec) => {
+    const q = transactionSearch.toLowerCase();
+    return (
+      rec.patientName.toLowerCase().includes(q) ||
+      (rec.paymentId && rec.paymentId.toLowerCase().includes(q)) ||
+      (rec.patientPhone && rec.patientPhone.includes(q)) ||
+      rec.doctorName.toLowerCase().includes(q) ||
+      rec.clinicName.toLowerCase().includes(q) ||
+      rec.method.toLowerCase().includes(q) ||
+      rec.status.toLowerCase().includes(q)
+    );
+  });
+
   const renderRevenue = () => (
     <View style={styles.tabContent}>
       <View style={styles.sectionHeader}>
@@ -918,82 +1163,147 @@ export const AdminDashboardScreen: React.FC = () => {
         </Text>
       </View>
 
-      {/* Audit Stats Banner */}
+      {/* Audit Stats Banner - 3 API Boxes */}
       <CompactCard style={styles.revenueBannerCard} borderAccent="#7C3AED">
         <View style={styles.revBannerGrid}>
           <View style={styles.revBannerItem}>
-            <Text style={styles.revBannerLbl}>GROSS AUDITED</Text>
-            <Text style={styles.revBannerVal}>₹{totalRevenue.toLocaleString()}</Text>
+            <Text style={styles.revBannerLbl}>TOTAL GROSS REVENUE</Text>
+            <Text style={styles.revBannerVal}>₹{displayGrossRevenue.toLocaleString()}</Text>
           </View>
           <View style={styles.revDivider} />
           <View style={styles.revBannerItem}>
-            <Text style={styles.revBannerLbl}>ONLINE / UPI</Text>
+            <Text style={styles.revBannerLbl}>ONLINE COLLECTIONS</Text>
             <Text style={[styles.revBannerVal, { color: colors.secondaryDark }]}>
-              ₹{onlineRevenue.toLocaleString()}
+              ₹{displayOnlineRevenue.toLocaleString()}
             </Text>
           </View>
           <View style={styles.revDivider} />
           <View style={styles.revBannerItem}>
-            <Text style={styles.revBannerLbl}>OPD CASH</Text>
+            <Text style={styles.revBannerLbl}>OFFLINE CASH</Text>
             <Text style={[styles.revBannerVal, { color: '#059669' }]}>
-              ₹{cashRevenue.toLocaleString()}
+              ₹{displayCashRevenue.toLocaleString()}
             </Text>
           </View>
         </View>
       </CompactCard>
 
+      {/* Search Bar for Transactions */}
+      <View style={styles.searchBarWrap}>
+        <Icon name="search" size={14} color={colors.textMuted} />
+        <TextInput
+          placeholder="Search transaction by patient, payment ID, doctor or phone..."
+          value={transactionSearch}
+          onChangeText={setTransactionSearch}
+          style={styles.searchInput}
+          placeholderTextColor="#64748B"
+        />
+        {transactionSearch.length > 0 && (
+          <TouchableOpacity onPress={() => setTransactionSearch('')}>
+            <Icon name="close" size={12} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
+      </View>
+
       {/* Transactions List */}
-      <Text style={[styles.sectionTitle, { marginTop: 12, marginBottom: 6 }]}>
-        Audit Transaction Records ({revenueRecords.length})
+      <Text style={[styles.sectionTitle, { marginTop: 8, marginBottom: 6 }]}>
+        Audit Transaction Records ({filteredTransactions.length})
       </Text>
 
-      {revenueRecords.map((rec) => (
-        <CompactCard key={rec.id} style={styles.revRecordCard}>
-          <View style={styles.revRecordHeader}>
-            <View>
-              <Text style={styles.revIdText}>{rec.id}</Text>
-              <Text style={styles.revPatientText}>{rec.patientName}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={styles.revAmountText}>₹{rec.amount}</Text>
-              <Badge
-                label={rec.status}
-                variant={rec.status === 'PAID' || rec.status === 'SETTLED' ? 'success' : 'neutral'}
-                size="sm"
-              />
-            </View>
-          </View>
+      {filteredTransactions.map((rec) => {
+        const isPending = rec.status === 'PENDING';
+        return (
+          <CompactCard key={rec.id} style={styles.revRecordCard}>
+            <View style={styles.revRecordHeader}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <View style={styles.paymentIdBadgeRow}>
+                  <Text style={styles.revIdText}>{rec.paymentId || `TX-${rec.id.substring(0, 8).toUpperCase()}`}</Text>
+                  <View style={styles.methodPill}>
+                    <Text style={styles.methodPillText}>{rec.method}</Text>
+                  </View>
+                </View>
+                <Text style={styles.revPatientText}>{rec.patientName}</Text>
+                {rec.patientPhone ? (
+                  <Text style={styles.revPhoneText}>📞 {rec.patientPhone}</Text>
+                ) : null}
+              </View>
 
-          <View style={styles.revRecordDetails}>
-            <Text style={styles.revSubText}>
-              Doctor: <Text style={styles.boldText}>{rec.doctorName}</Text>
-            </Text>
-            <Text style={styles.revSubText}>
-              Center: {rec.clinicName} • Method: {rec.method}
-            </Text>
-            <Text style={styles.revDateText}>{rec.date}</Text>
-          </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.revAmountText}>₹{rec.amount}</Text>
+                {isPending ? (
+                  <View style={styles.pendingYellowBadge}>
+                    <Text style={styles.pendingYellowBadgeText}>PENDING</Text>
+                  </View>
+                ) : (
+                  <View style={styles.paidGreenBadge}>
+                    <Text style={styles.paidGreenBadgeText}>{rec.status}</Text>
+                  </View>
+                )}
+              </View>
+            </View>
 
-          {rec.status === 'PENDING' && (
-            <TouchableOpacity
-              onPress={() => {
-                updateRevenueStatus(rec.id, 'SETTLED');
-                Alert.alert('Reconciliation', `Transaction ${rec.id} marked as SETTLED.`);
-              }}
-              style={styles.settleBtn}
-            >
-              <Icon name="check" size={12} color="#047857" />
-              <Text style={styles.settleBtnText}>Mark Settle & Audited</Text>
-            </TouchableOpacity>
-          )}
-        </CompactCard>
-      ))}
+            <View style={styles.revRecordDetails}>
+              <View style={styles.revDetailsRow}>
+                <Text style={[styles.revSubText, { flex: 1 }]} numberOfLines={1}>
+                  Doctor: <Text style={styles.boldText}>{rec.doctorName}</Text>
+                </Text>
+                <Text style={[styles.revSubText, { flex: 1, textAlign: 'right' }]} numberOfLines={1}>
+                  Branch: <Text style={styles.boldText}>{rec.clinicName}</Text>
+                </Text>
+              </View>
+            </View>
+          </CompactCard>
+        );
+      })}
     </View>
   );
 
   // ----------------------------------------------------
   // RENDER 7: EMR LOGS TAB
   // ----------------------------------------------------
+  const renderEmrStatusBadge = (status: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'PENDING') {
+      return (
+        <View style={styles.emrStatusPillPending}>
+          <Text style={styles.emrStatusTextPending}>PENDING</Text>
+        </View>
+      );
+    }
+    if (s === 'CONFIRMED' || s === 'IN_PROGRESS') {
+      return (
+        <View style={styles.emrStatusPillConfirmed}>
+          <Text style={styles.emrStatusTextConfirmed}>CONFIRMED</Text>
+        </View>
+      );
+    }
+    if (s === 'RESCHEDULED') {
+      return (
+        <View style={styles.emrStatusPillRescheduled}>
+          <Text style={styles.emrStatusTextRescheduled}>RESCHEDULED</Text>
+        </View>
+      );
+    }
+    if (s === 'COMPLETED') {
+      return (
+        <View style={styles.emrStatusPillCompleted}>
+          <Text style={styles.emrStatusTextCompleted}>COMPLETED</Text>
+        </View>
+      );
+    }
+    if (s === 'CANCELLED') {
+      return (
+        <View style={styles.emrStatusPillCancelled}>
+          <Text style={styles.emrStatusTextCancelled}>CANCELLED</Text>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.emrStatusPillConfirmed}>
+        <Text style={styles.emrStatusTextConfirmed}>{s}</Text>
+      </View>
+    );
+  };
+
   const filteredEmr = emrLogs.filter((e) => {
     const matchSearch =
       e.patientName.toLowerCase().includes(emrSearch.toLowerCase()) ||
@@ -1002,9 +1312,8 @@ export const AdminDashboardScreen: React.FC = () => {
       e.clinicName.toLowerCase().includes(emrSearch.toLowerCase());
 
     if (!matchSearch) return false;
-    if (emrFilter === 'CONFIRMED') return e.status === 'CONFIRMED';
-    if (emrFilter === 'COMPLETED') return e.status === 'COMPLETED';
-    return true;
+    if (emrFilter === 'ALL') return true;
+    return e.status === emrFilter;
   });
 
   const renderEmr = () => (
@@ -1024,7 +1333,7 @@ export const AdminDashboardScreen: React.FC = () => {
           value={emrSearch}
           onChangeText={setEmrSearch}
           style={styles.searchInput}
-          placeholderTextColor={colors.textLight}
+          placeholderTextColor="#64748B"
         />
         {emrSearch.length > 0 && (
           <TouchableOpacity onPress={() => setEmrSearch('')}>
@@ -1033,13 +1342,18 @@ export const AdminDashboardScreen: React.FC = () => {
         )}
       </View>
 
-      {/* Filter Tabs */}
-      <View style={styles.emrFilterRow}>
-        {(['ALL', 'CONFIRMED', 'COMPLETED'] as const).map((status) => (
+      {/* Filter Tabs in Horizontal ScrollView */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.emrFilterScroll}
+      >
+        {(['ALL', 'CONFIRMED', 'COMPLETED', 'RESCHEDULED', 'PENDING'] as const).map((status) => (
           <TouchableOpacity
             key={status}
             onPress={() => setEmrFilter(status)}
             style={[styles.emrFilterPill, emrFilter === status && styles.emrFilterPillActive]}
+            activeOpacity={0.7}
           >
             <Text
               style={[
@@ -1051,7 +1365,7 @@ export const AdminDashboardScreen: React.FC = () => {
             </Text>
           </TouchableOpacity>
         ))}
-      </View>
+      </ScrollView>
 
       {filteredEmr.map((emr) => (
         <CompactCard key={emr.id} style={styles.emrCard}>
@@ -1067,11 +1381,7 @@ export const AdminDashboardScreen: React.FC = () => {
                 +91 {emr.patientPhone}
               </Text>
             </View>
-            <Badge
-              label={emr.status}
-              variant={emr.status === 'COMPLETED' ? 'success' : 'primary'}
-              size="sm"
-            />
+            {renderEmrStatusBadge(emr.status)}
           </View>
 
           <View style={styles.emrDetailsGrid}>
@@ -1095,11 +1405,57 @@ export const AdminDashboardScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      {/* Top Admin Horizontal Scrollable Tabs */}
+      <View style={styles.topAdminTabBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.topAdminTabScroll}
+        >
+          {ADMIN_MODULE_TABS.map((tab) => {
+            const isActive = activeAdminTab === tab.id;
+            return (
+              <TouchableOpacity
+                key={tab.id}
+                onPress={() => setActiveAdminTab(tab.id as any)}
+                style={[
+                  styles.adminNavTab,
+                  isActive && styles.adminNavTabActive,
+                ]}
+                activeOpacity={0.8}
+              >
+                <Icon
+                  name={tab.icon as any}
+                  size={12}
+                  color={isActive ? colors.white : '#94A3B8'}
+                />
+                <Text
+                  style={[
+                    styles.adminNavTabText,
+                    isActive && styles.adminNavTabTextActive,
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
       {/* Scrollable Screen Content */}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refreshAll}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {activeAdminTab === 'admin_overview' && renderOverview()}
         {activeAdminTab === 'admin_branches' && renderBranches()}
@@ -1119,7 +1475,10 @@ export const AdminDashboardScreen: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setIsBranchModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -1130,13 +1489,19 @@ export const AdminDashboardScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={{ paddingBottom: 28 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.formGroup}>
                 <Text style={styles.inputLabel}>Branch Full Name *</Text>
                 <TextInput
                   value={branchForm.name}
                   onChangeText={(t) => setBranchForm({ ...branchForm, name: t })}
                   placeholder="e.g. Rajgarh Multi-Specialty Clinic"
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1148,6 +1513,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={branchForm.shortName}
                     onChangeText={(t) => setBranchForm({ ...branchForm, shortName: t })}
                     placeholder="e.g. Rajgarh"
+                    placeholderTextColor="#64748B"
                     style={styles.formInput}
                   />
                 </View>
@@ -1157,6 +1523,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={branchForm.tokenPrefix}
                     onChangeText={(t) => setBranchForm({ ...branchForm, tokenPrefix: t })}
                     placeholder="e.g. RAJ"
+                    placeholderTextColor="#64748B"
                     autoCapitalize="characters"
                     style={styles.formInput}
                   />
@@ -1169,6 +1536,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   value={branchForm.address}
                   onChangeText={(t) => setBranchForm({ ...branchForm, address: t })}
                   placeholder="Hospital Road, Shree Krishna Medical Store..."
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1180,6 +1548,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={branchForm.phone}
                     onChangeText={(t) => setBranchForm({ ...branchForm, phone: t })}
                     placeholder="+91 8516864268"
+                    placeholderTextColor="#64748B"
                     keyboardType="phone-pad"
                     style={styles.formInput}
                   />
@@ -1192,6 +1561,7 @@ export const AdminDashboardScreen: React.FC = () => {
                       setBranchForm({ ...branchForm, slotIntervalMinutes: t })
                     }
                     placeholder="15 or 20"
+                    placeholderTextColor="#64748B"
                     keyboardType="numeric"
                     style={styles.formInput}
                   />
@@ -1204,6 +1574,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   value={branchForm.operatingHours}
                   onChangeText={(t) => setBranchForm({ ...branchForm, operatingHours: t })}
                   placeholder="Monday – Saturday: 09:00 AM – 09:00 PM"
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1217,7 +1588,7 @@ export const AdminDashboardScreen: React.FC = () => {
               />
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ======================================================= */}
@@ -1229,7 +1600,10 @@ export const AdminDashboardScreen: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setIsDoctorModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -1240,13 +1614,19 @@ export const AdminDashboardScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={{ paddingBottom: 28 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.formGroup}>
                 <Text style={styles.inputLabel}>Doctor Full Name *</Text>
                 <TextInput
                   value={doctorForm.name}
                   onChangeText={(t) => setDoctorForm({ ...doctorForm, name: t })}
                   placeholder="e.g. Dr. Ankur Deshwali"
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1258,6 +1638,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={doctorForm.specialization}
                     onChangeText={(t) => setDoctorForm({ ...doctorForm, specialization: t })}
                     placeholder="e.g. Pediatric Surgeon"
+                    placeholderTextColor="#64748B"
                     style={styles.formInput}
                   />
                 </View>
@@ -1267,6 +1648,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={doctorForm.regNumber}
                     onChangeText={(t) => setDoctorForm({ ...doctorForm, regNumber: t })}
                     placeholder="e.g. MP-18824"
+                    placeholderTextColor="#64748B"
                     style={styles.formInput}
                   />
                 </View>
@@ -1278,6 +1660,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   value={doctorForm.qualification}
                   onChangeText={(t) => setDoctorForm({ ...doctorForm, qualification: t })}
                   placeholder="MBBS | MS | MCh"
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1291,6 +1674,7 @@ export const AdminDashboardScreen: React.FC = () => {
                       setDoctorForm({ ...doctorForm, consultationFeeClinic: t })
                     }
                     placeholder="300"
+                    placeholderTextColor="#64748B"
                     keyboardType="numeric"
                     style={styles.formInput}
                   />
@@ -1303,6 +1687,7 @@ export const AdminDashboardScreen: React.FC = () => {
                       setDoctorForm({ ...doctorForm, consultationFeeOnline: t })
                     }
                     placeholder="500"
+                    placeholderTextColor="#64748B"
                     keyboardType="numeric"
                     style={styles.formInput}
                   />
@@ -1315,6 +1700,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   value={doctorForm.experienceYears}
                   onChangeText={(t) => setDoctorForm({ ...doctorForm, experienceYears: t })}
                   placeholder="8"
+                  placeholderTextColor="#64748B"
                   keyboardType="numeric"
                   style={styles.formInput}
                 />
@@ -1329,7 +1715,7 @@ export const AdminDashboardScreen: React.FC = () => {
               />
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ======================================================= */}
@@ -1341,7 +1727,10 @@ export const AdminDashboardScreen: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setIsStaffModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -1352,13 +1741,19 @@ export const AdminDashboardScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={{ paddingBottom: 28 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.formGroup}>
                 <Text style={styles.inputLabel}>Staff Full Name *</Text>
                 <TextInput
                   value={staffForm.name}
                   onChangeText={(t) => setStaffForm({ ...staffForm, name: t })}
                   placeholder="e.g. Ayan"
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1369,6 +1764,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   value={staffForm.email}
                   onChangeText={(t) => setStaffForm({ ...staffForm, email: t })}
                   placeholder="e.g. ayan.08m@outlook.com"
+                  placeholderTextColor="#64748B"
                   autoCapitalize="none"
                   keyboardType="email-address"
                   style={styles.formInput}
@@ -1382,6 +1778,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={staffForm.phone}
                     onChangeText={(t) => setStaffForm({ ...staffForm, phone: t })}
                     placeholder="8109493290"
+                    placeholderTextColor="#64748B"
                     keyboardType="phone-pad"
                     style={styles.formInput}
                   />
@@ -1392,6 +1789,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={staffForm.roleTitle}
                     onChangeText={(t) => setStaffForm({ ...staffForm, roleTitle: t })}
                     placeholder="Reception Lead"
+                    placeholderTextColor="#64748B"
                     style={styles.formInput}
                   />
                 </View>
@@ -1427,11 +1825,13 @@ export const AdminDashboardScreen: React.FC = () => {
                 onPress={handleSaveStaff}
                 variant="primary"
                 size="md"
+                loading={isStaffSubmitting}
+                disabled={isStaffSubmitting}
                 style={{ marginTop: 10, marginBottom: 12 }}
               />
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ======================================================= */}
@@ -1443,7 +1843,10 @@ export const AdminDashboardScreen: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setIsServiceModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -1454,13 +1857,19 @@ export const AdminDashboardScreen: React.FC = () => {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={{ paddingBottom: 28 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.formGroup}>
                 <Text style={styles.inputLabel}>Service / Test Name *</Text>
                 <TextInput
                   value={serviceForm.name}
                   onChangeText={(t) => setServiceForm({ ...serviceForm, name: t })}
                   placeholder="e.g. Complete Blood Count (CBC)"
+                  placeholderTextColor="#64748B"
                   style={styles.formInput}
                 />
               </View>
@@ -1472,6 +1881,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     value={serviceForm.price}
                     onChangeText={(t) => setServiceForm({ ...serviceForm, price: t })}
                     placeholder="300"
+                    placeholderTextColor="#64748B"
                     keyboardType="numeric"
                     style={styles.formInput}
                   />
@@ -1484,6 +1894,7 @@ export const AdminDashboardScreen: React.FC = () => {
                       setServiceForm({ ...serviceForm, turnaroundTime: t })
                     }
                     placeholder="2 Hours"
+                    placeholderTextColor="#64748B"
                     style={styles.formInput}
                   />
                 </View>
@@ -1524,6 +1935,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     setServiceForm({ ...serviceForm, description: t })
                   }
                   placeholder="Service description and diagnostic details..."
+                  placeholderTextColor="#64748B"
                   multiline
                   numberOfLines={3}
                   style={[styles.formInput, { height: 60, textAlignVertical: 'top' }]}
@@ -1539,7 +1951,7 @@ export const AdminDashboardScreen: React.FC = () => {
               />
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1553,6 +1965,43 @@ const styles = StyleSheet.create({
   scroll: {
     flex: 1,
   },
+  // Top Admin Tab Navigation Bar
+  topAdminTabBar: {
+    backgroundColor: '#072A4A',
+    borderBottomWidth: 1,
+    borderBottomColor: '#0F4C81',
+  },
+  topAdminTabScroll: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+    alignItems: 'center',
+  },
+  adminNavTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  adminNavTabActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  adminNavTabText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  adminNavTabTextActive: {
+    color: colors.white,
+    fontWeight: '800',
+  },
+
   contentContainer: {
     paddingHorizontal: spacing.screenPaddingHorizontal,
     paddingTop: 10,
@@ -1597,6 +2046,69 @@ const styles = StyleSheet.create({
   kpiSubText: {
     fontSize: 9,
     color: colors.textMuted,
+  },
+
+  // Appointment Analytics Card
+  aptSummaryCard: {
+    backgroundColor: '#FFFFFF',
+    marginTop: 2,
+    marginBottom: 4,
+    padding: 12,
+  },
+  aptSummaryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  aptSummaryTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0369A1',
+    letterSpacing: 0.5,
+  },
+  aptSummarySub: {
+    fontSize: 9,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
+  aptTotalBadge: {
+    backgroundColor: '#E0F2FE',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    borderRadius: 6,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+  },
+  aptTotalBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#0369A1',
+  },
+  aptSummaryGrid: {
+    flexDirection: 'row',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  aptSummaryItem: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  aptSummaryNum: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  aptSummaryLbl: {
+    fontSize: 8.5,
+    color: colors.textSecondary,
+    fontWeight: '600',
+    marginTop: 1,
   },
 
   // Section Headers
@@ -1913,56 +2425,116 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.bold,
   },
 
-  // Desk Staff Cards
-  staffCard: {
+  // Staff Management Mobile Cards
+  staffMobileCard: {
+    backgroundColor: '#FFFFFF',
     marginBottom: 8,
+    padding: 12,
   },
-  staffHeader: {
+  staffCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginBottom: 6,
+    marginBottom: 10,
   },
-  staffAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  staffAvatarCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: '#FEF3C7',
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  staffNameRow: {
+  staffAvatarInitial: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#9A3412',
+  },
+  staffMobileName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 3,
+  },
+  staffBranchPill: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 6,
+    paddingVertical: 2,
+    paddingHorizontal: 7,
+    alignSelf: 'flex-start',
+  },
+  staffBranchPillText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#92400E',
+    letterSpacing: 0.4,
+  },
+  staffActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  staffEditBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  staffDeleteBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  staffInfoBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 8,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    gap: 6,
+  },
+  staffInfoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    paddingBottom: 6,
   },
-  staffName: {
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-    color: colors.text,
-  },
-  staffRole: {
-    fontSize: typography.sizes.xxs,
+  staffInfoLabel: {
+    fontSize: 9,
+    fontWeight: '700',
     color: colors.textMuted,
+    letterSpacing: 0.4,
   },
-  staffDetailsBox: {
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: 6,
-    padding: 6,
-    gap: 2,
+  staffInfoValue: {
+    fontSize: 11.5,
+    color: '#475569',
+    fontWeight: '500',
+    maxWidth: '65%',
+    textAlign: 'right',
   },
-  staffDetailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  emptyCard: {
+    paddingVertical: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  staffDetailLbl: {
-    fontSize: typography.sizes.xxs,
+  emptyTableText: {
+    fontSize: 13,
     color: colors.textMuted,
-  },
-  staffDetailVal: {
-    fontSize: typography.sizes.xxs,
-    color: colors.text,
-    fontWeight: typography.weights.medium,
+    fontWeight: '500',
   },
 
   // Care Services Cards
@@ -2057,35 +2629,111 @@ const styles = StyleSheet.create({
     backgroundColor: '#E9D5FF',
   },
   revRecordCard: {
-    marginBottom: 6,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#FFFFFF',
   },
   revRecordHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 4,
+    marginBottom: 6,
+  },
+  paymentIdBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
   },
   revIdText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontFamily: 'monospace',
-    fontWeight: 'bold',
-    color: colors.primary,
+    fontWeight: '700',
+    color: '#0F4C81',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  methodPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  methodPillText: {
+    fontSize: 8.5,
+    fontWeight: '700',
+    color: '#475569',
   },
   revPatientText: {
-    fontSize: typography.sizes.sm,
+    fontSize: typography.sizes.sm + 0.5,
     fontWeight: typography.weights.bold,
-    color: colors.text,
+    color: '#0F172A',
+    textTransform: 'capitalize',
+    marginTop: 2,
+  },
+  revPhoneText: {
+    fontSize: 10,
+    color: '#64748B',
+    fontWeight: '500',
+    marginTop: 1,
   },
   revAmountText: {
-    fontSize: typography.sizes.sm + 1,
-    fontWeight: typography.weights.extraBold,
-    color: colors.secondaryDark,
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F4C81',
+    marginBottom: 4,
+  },
+  pendingYellowBadge: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1.2,
+    borderColor: '#FCD34D',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingYellowBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#B45309',
+    letterSpacing: 0.5,
+  },
+  paidGreenBadge: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1.2,
+    borderColor: '#6EE7B7',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paidGreenBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#047857',
+    letterSpacing: 0.5,
   },
   revRecordDetails: {
-    gap: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 6,
+    padding: 8,
+    marginTop: 4,
+  },
+  revDetailsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
   },
   revSubText: {
-    fontSize: typography.sizes.xxs,
+    fontSize: 10.5,
     color: colors.textSecondary,
   },
   revDateText: {
@@ -2095,43 +2743,115 @@ const styles = StyleSheet.create({
   },
   boldText: {
     fontWeight: typography.weights.bold,
-    color: colors.text,
+    color: '#0F172A',
   },
-  settleBtn: {
-    flexDirection: 'row',
+
+  // EMR Log Status Badges (Color-Coded)
+  emrStatusPillPending: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1.2,
+    borderColor: '#FCD34D',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#D1FAE5',
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    borderRadius: 4,
-    marginTop: 6,
-    alignSelf: 'flex-start',
+    justifyContent: 'center',
   },
-  settleBtnText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#065F46',
+  emrStatusTextPending: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#B45309',
+    letterSpacing: 0.5,
+  },
+  emrStatusPillConfirmed: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1.2,
+    borderColor: '#6EE7B7',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emrStatusTextConfirmed: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#047857',
+    letterSpacing: 0.5,
+  },
+  emrStatusPillRescheduled: {
+    backgroundColor: '#FAF5FF',
+    borderWidth: 1.2,
+    borderColor: '#DDD6FE',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emrStatusTextRescheduled: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#7C3AED',
+    letterSpacing: 0.5,
+  },
+  emrStatusPillCompleted: {
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1.2,
+    borderColor: '#7DD3FC',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emrStatusTextCompleted: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0284C7',
+    letterSpacing: 0.5,
+  },
+  emrStatusPillCancelled: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.2,
+    borderColor: '#FECACA',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emrStatusTextCancelled: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#DC2626',
+    letterSpacing: 0.5,
   },
 
   // EMR Log Cards
-  emrFilterRow: {
+  emrFilterScroll: {
     flexDirection: 'row',
     gap: 6,
+    paddingVertical: 2,
+    paddingHorizontal: 2,
     marginBottom: 8,
   },
   emrFilterPill: {
-    flex: 1,
-    paddingVertical: 5,
-    borderRadius: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
     backgroundColor: colors.surfaceSecondary,
     alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   emrFilterPillActive: {
     backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   emrFilterPillText: {
-    fontSize: typography.sizes.xxs,
+    fontSize: typography.sizes.xxs + 0.5,
     color: colors.textMuted,
     fontWeight: typography.weights.medium,
   },

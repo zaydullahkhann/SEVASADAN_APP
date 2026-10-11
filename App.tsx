@@ -1,5 +1,5 @@
 import React from 'react';
-import { StatusBar, StyleSheet, View } from 'react-native';
+import { StatusBar, StyleSheet, View, ActivityIndicator } from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -16,6 +16,7 @@ import { AuthScreen } from './src/screens/auth/AuthScreen';
 import { Header } from './src/components/common/Header';
 import { BottomTabBar } from './src/components/navigation/BottomTabBar';
 import { DrawerNavigation } from './src/components/navigation/DrawerNavigation';
+import { GlobalLoadingIndicator } from './src/components/common/GlobalLoadingIndicator';
 
 // Patient Screens
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -40,7 +41,16 @@ import { WritePrescriptionModal } from './src/screens/doctor/WritePrescriptionMo
 
 function AppContent() {
   const insets = useSafeAreaInsets();
-  const { isAuthenticated, activeRole, activeTab } = useApp();
+  const { isAuthChecking, isAuthenticated, activeRole, activeTab } = useApp();
+
+  // If initial auth session is being restored from storage, show clean loader
+  if (isAuthChecking) {
+    return (
+      <View style={[styles.authRoot, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
 
   // If not authenticated, display Login & Sign-Up Screen
   if (!isAuthenticated) {
@@ -134,6 +144,9 @@ function AppContent() {
 
       {/* Doctor's Digital Prescription Authoring Modal */}
       <WritePrescriptionModal />
+
+      {/* Global Real-Time API Activity Loading Indicator */}
+      <GlobalLoadingIndicator />
     </View>
   );
 }

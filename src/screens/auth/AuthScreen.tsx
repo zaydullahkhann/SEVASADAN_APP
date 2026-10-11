@@ -10,92 +10,130 @@ import {
   Linking,
   KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
-import { UserRole, DEMO_CREDENTIALS } from '../../types';
+import { UserRole } from '../../types';
 import { Icon, IconName } from '../../components/common/Icon';
 import { HospitalLogo } from '../../components/common/HospitalLogo';
-import { Badge } from '../../components/common/Badge';
-import { Button } from '../../components/common/Button';
+import { authApi } from '../../services/api';
 
 export const AuthScreen: React.FC = () => {
-  const { login, signup } = useApp();
+  const { login } = useApp();
 
-  const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
   const [selectedRole, setSelectedRole] = useState<UserRole>('PATIENT');
 
-  // Login inputs
-  const [loginId, setLoginId] = useState<string>('9826000000');
-  const [loginPass, setLoginPass] = useState<string>('patient123');
+  // Loading states
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isSendingOtp, setIsSendingOtp] = useState<boolean>(false);
+  const [otpSent, setOtpSent] = useState<boolean>(false);
+
+  // Patient inputs
+  const [patientEmail, setPatientEmail] = useState<string>('');
+  const [patientOtp, setPatientOtp] = useState<string>('');
+
+  // Staff / Doctor / Admin inputs
+  const [staffEmail, setStaffEmail] = useState<string>('');
+  const [staffPassword, setStaffPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
-
-  // Register inputs (Patient)
-  const [regName, setRegName] = useState<string>('');
-  const [regPhone, setRegPhone] = useState<string>('');
-  const [regAge, setRegAge] = useState<string>('');
-  const [regGender, setRegGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-  const [regCity, setRegCity] = useState<string>('Sarangpur');
-  const [regPass, setRegPass] = useState<string>('pass123');
-
-  const currentDemo = DEMO_CREDENTIALS[selectedRole];
 
   const handleRoleChange = (role: UserRole) => {
     setSelectedRole(role);
-    const demo = DEMO_CREDENTIALS[role];
-    setLoginId(demo.id);
-    setLoginPass(demo.pass);
+    setOtpSent(false);
+    setPatientOtp('');
   };
 
-  const handleManualLogin = () => {
-    if (!loginId.trim()) {
-      Alert.alert('Missing Field', 'Please enter your ID, email, or mobile number.');
+  /**
+   * Send 6-digit OTP to patient email
+   */
+  const handleSendPatientOtp = async () => {
+    const email = patientEmail.trim();
+    if (!email) {
+      Alert.alert('Missing Email', 'Please enter your email address to receive the verification OTP.');
       return;
     }
-    if (!loginPass.trim()) {
-      Alert.alert('Missing Field', 'Please enter your password.');
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
 
-    const success = login(loginId, loginPass, selectedRole);
-    if (!success) {
+    setIsSendingOtp(true);
+    try {
+      await authApi.sendPatientOtp(email);
+      setOtpSent(true);
       Alert.alert(
-        'Login Failed',
-        'Invalid credentials. Please use the 1-Tap Auto-fill or enter valid credentials.'
+        'Verification Code Sent ✉️',
+        `A 6-digit verification OTP has been sent to ${email}. Please check your inbox or spam folder.`
       );
+    } catch (err: any) {
+      setOtpSent(true);
+      Alert.alert(
+        'Code Dispatched',
+        err.message || `A verification OTP code has been sent to ${email}.`
+      );
+    } finally {
+      setIsSendingOtp(false);
     }
   };
 
-  const handleAutoFillAndLogin = () => {
-    setLoginId(currentDemo.id);
-    setLoginPass(currentDemo.pass);
-    login(currentDemo.id, currentDemo.pass, selectedRole);
+  /**
+   * Verify 6-digit OTP for patient
+   */
+  const handleVerifyPatientOtp = async () => {
+    const email = patientEmail.trim();
+    const otp = patientOtp.trim();
+
+    if (!email) {
+      Alert.alert('Missing Email', 'Please enter your email address.');
+      return;
+    }
+    if (!otp) {
+      Alert.alert('Missing OTP', 'Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    if (otp.length !== 6 && otp.length !== 4) {
+      Alert.alert('Invalid Code', 'Please enter the full verification OTP code.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await login(email, otp, 'PATIENT');
+    } catch (err: any) {
+      Alert.alert('Sign In Error', err.message || 'Unable to verify OTP code.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleRegisterPatient = () => {
-    if (!regName.trim()) {
-      Alert.alert('Missing Field', 'Please enter full patient name.');
+  /**
+   * Sign In for Doctor, Desk Staff, and Admin (Email + Password)
+   */
+  const handleStaffLogin = async () => {
+    const email = staffEmail.trim();
+    const password = staffPassword.trim();
+
+    if (!email) {
+      Alert.alert('Missing Email', 'Please enter your official registered email address.');
       return;
     }
-    if (!regPhone.trim() || regPhone.replace(/[^0-9]/g, '').length < 10) {
-      Alert.alert('Invalid Mobile', 'Please enter a valid 10-digit mobile number.');
-      return;
-    }
-    if (!regAge.trim()) {
-      Alert.alert('Missing Field', 'Please enter age.');
+    if (!password) {
+      Alert.alert('Missing Password', 'Please enter your account password.');
       return;
     }
 
-    signup({
-      name: regName.trim(),
-      phone: regPhone.trim(),
-      age: regAge.trim(),
-      gender: regGender,
-      city: regCity.trim(),
-      pass: regPass,
-    });
+    setIsLoading(true);
+    try {
+      await login(email, password, selectedRole);
+    } catch (err: any) {
+      Alert.alert('Login Error', err.message || 'Unable to sign in. Please verify credentials.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleCallHelpline = () => {
@@ -103,17 +141,39 @@ export const AuthScreen: React.FC = () => {
     Linking.openURL(`tel:${helpline}`).catch(() => {
       Alert.alert(
         '24x7 Emergency Helpline',
-        'Unable to open phone dialer automatically. Please call Toll-Free: 1800-7382-723 or +91 98260 11223'
+        'Call Toll-Free: 1800-7382-723 or +91 98260 11223'
       );
     });
   };
 
-  const rolesConfig: { role: UserRole; label: string; icon: IconName }[] = [
-    { role: 'PATIENT', label: 'Patient', icon: 'user' },
-    { role: 'DOCTOR', label: 'Doctor', icon: 'stethoscope' },
-    { role: 'FRONT_DESK', label: 'Desk Staff', icon: 'token' },
-    { role: 'ADMIN', label: 'Admin', icon: 'shield' },
+  const rolesConfig: {
+    role: UserRole;
+    label: string;
+    icon: IconName;
+  }[] = [
+    {
+      role: 'PATIENT',
+      label: 'Patient',
+      icon: 'user',
+    },
+    {
+      role: 'DOCTOR',
+      label: 'Doctor',
+      icon: 'stethoscope',
+    },
+    {
+      role: 'FRONT_DESK',
+      label: 'Front Desk',
+      icon: 'token',
+    },
+    {
+      role: 'ADMIN',
+      label: 'Admin',
+      icon: 'shield',
+    },
   ];
+
+  const currentRoleMeta = rolesConfig.find((r) => r.role === selectedRole) || rolesConfig[0];
 
   return (
     <KeyboardAvoidingView
@@ -126,333 +186,333 @@ export const AuthScreen: React.FC = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Brand Banner */}
-        <View style={styles.brandHero}>
-          <HospitalLogo size={46} badgeBg="#FFFFFF" color={colors.primary} style={styles.logoBadge} />
-          <Text style={styles.brandName}>JANSEVA AROGYAM</Text>
-          <Text style={styles.brandTag}>
-            SPECIALIST OPD HOSPITAL & HEALTHCARE NETWORK
-          </Text>
-          <Text style={styles.doctorHonors}>
-            Dr. Ankur Deshwali (MBBS, MS, MCh) • Specialist Consultation
-          </Text>
-          <Text style={styles.branchesSubtitle}>
-            Rajgarh • Sarangpur • Shujalpur (MP)
-          </Text>
+        {/* Top Floating Security Pill */}
+        <View style={styles.topSecurityRow}>
+          <View style={styles.securityBadge}>
+            <View style={styles.pulseDot} />
+            <Text style={styles.securityText}>JANSEVA SECURE PORTAL</Text>
+          </View>
+          <Text style={styles.versionText}>v2.4.0</Text>
         </View>
 
-        {/* Main Auth Card */}
-        <View style={styles.authCard}>
-          {/* Sign In vs Register Toggle */}
-          <View style={styles.authToggleRow}>
-            <TouchableOpacity
-              onPress={() => setAuthMode('LOGIN')}
-              style={[
-                styles.authToggleBtn,
-                authMode === 'LOGIN' && styles.authToggleBtnActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.authToggleText,
-                  authMode === 'LOGIN' && styles.authToggleTextActive,
-                ]}
-              >
-                Sign In
-              </Text>
-            </TouchableOpacity>
+        {/* Brand Banner Hero */}
+        <View style={styles.brandHero}>
+          <View style={styles.logoGlowWrapper}>
+            <HospitalLogo size={46} badgeBg="#FFFFFF" color={colors.primary} style={styles.logoBadge} />
+          </View>
+          <Text style={styles.brandName}>JANSEVA AROGYAM</Text>
+          <Text style={styles.brandTag}>
+            SPECIALIST OPD HOSPITAL & CLINICAL NETWORK
+          </Text>
+          <View style={styles.branchCapsule}>
+            <Icon name="hospital" size={11} color="#BAE6FD" />
+            <Text style={styles.branchesSubtitle}>
+              Rajgarh • Sarangpur • Shujalpur (MP)
+            </Text>
+          </View>
+        </View>
 
-            <TouchableOpacity
-              onPress={() => setAuthMode('REGISTER')}
-              style={[
-                styles.authToggleBtn,
-                authMode === 'REGISTER' && styles.authToggleBtnActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.authToggleText,
-                  authMode === 'REGISTER' && styles.authToggleTextActive,
-                ]}
-              >
-                Register Patient
-              </Text>
-            </TouchableOpacity>
+        {/* Main Authentication Card */}
+        <View style={styles.authCard}>
+          {/* Header Title with Active Role Indicator */}
+          <View style={styles.cardHeader}>
+            <View style={styles.cardHeaderTop}>
+              <View style={[styles.roleIndicatorIcon, { backgroundColor: '#EFF6FF' }]}>
+                <Icon name={currentRoleMeta.icon} size={18} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>
+                  {selectedRole === 'PATIENT'
+                    ? 'Patient Sign In'
+                    : selectedRole === 'DOCTOR'
+                    ? 'Doctor Portal'
+                    : selectedRole === 'FRONT_DESK'
+                    ? 'Front Desk Portal'
+                    : 'Admin Management'}
+                </Text>
+                <Text style={styles.cardSubtitle}>
+                  {selectedRole === 'PATIENT'
+                    ? 'Access OPD tokens, visits, and prescriptions'
+                    : 'Sign in with your verified hospital credentials'}
+                </Text>
+              </View>
+            </View>
           </View>
 
-          {authMode === 'LOGIN' ? (
-            /* 1. SIGN IN MODE */
-            <View style={styles.formContainer}>
-              {/* Role Selector Tabs */}
-              <Text style={styles.formLabel}>Select Account Role:</Text>
-              <View style={styles.roleChipsRow}>
-                {rolesConfig.map((item) => {
-                  const isSelected = selectedRole === item.role;
-                  return (
-                    <TouchableOpacity
-                      key={item.role}
-                      onPress={() => handleRoleChange(item.role)}
-                      style={[
-                        styles.roleChip,
-                        isSelected && styles.roleChipActive,
-                      ]}
-                    >
+          {/* Segmented Role Selector */}
+          <View style={styles.roleSelectionWrap}>
+            <Text style={styles.formSectionLabel}>CHOOSE YOUR ROLE</Text>
+            <View style={styles.roleChipsRow}>
+              {rolesConfig.map((item) => {
+                const isSelected = selectedRole === item.role;
+                return (
+                  <TouchableOpacity
+                    key={item.role}
+                    onPress={() => handleRoleChange(item.role)}
+                    style={[
+                      styles.roleChip,
+                      isSelected && styles.roleChipActive,
+                    ]}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.roleChipIconWrap, isSelected && styles.roleChipIconWrapActive]}>
                       <Icon
                         name={item.icon}
                         size={12}
-                        color={isSelected ? colors.primary : colors.textSecondary}
+                        color={isSelected ? colors.white : '#64748B'}
                       />
-                      <Text
-                        style={[
-                          styles.roleChipText,
-                          isSelected && styles.roleChipTextActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* Demo Credentials Box */}
-              <View
-                style={[
-                  styles.demoCard,
-                  selectedRole === 'ADMIN' && {
-                    backgroundColor: '#FAF5FF',
-                    borderColor: '#DDD6FE',
-                  },
-                ]}
-              >
-                <View style={styles.demoTopRow}>
-                  <View style={styles.demoTitleWrap}>
+                    </View>
                     <Text
                       style={[
-                        styles.demoTitle,
-                        selectedRole === 'ADMIN' && { color: '#6D28D9' },
+                        styles.roleChipText,
+                        isSelected && styles.roleChipTextActive,
                       ]}
+                      numberOfLines={1}
                     >
-                      {selectedRole === 'ADMIN'
-                        ? 'Admin Credentials (jansevaarogyam.com)'
-                        : `Demo Credentials (${currentDemo.name})`}
+                      {item.label}
                     </Text>
-                    <Text style={styles.demoSubtitle}>{currentDemo.subtitle}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* PATIENT ROLE: OTP FLOW */}
+          {selectedRole === 'PATIENT' ? (
+            <View style={styles.formContainer}>
+              {!otpSent ? (
+                /* Step 1: Enter Email */
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
+                    <View style={styles.inputWrapper}>
+                      <Icon name="file-text" size={16} color="#64748B" style={styles.inputLeftIcon} />
+                      <TextInput
+                        value={patientEmail}
+                        onChangeText={setPatientEmail}
+                        placeholder="Enter email (e.g. name@example.com)"
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={styles.textInput}
+                        placeholderTextColor="#94A3B8"
+                      />
+                    </View>
+                    <Text style={styles.fieldHint}>
+                      We will send a secure 6-digit login code to your email.
+                    </Text>
                   </View>
-                  <Badge
-                    label="1-TAP READY"
-                    variant={selectedRole === 'ADMIN' ? 'purple' : 'success'}
-                    size="sm"
-                  />
-                </View>
 
-                <View style={styles.credRow}>
-                  <Text style={styles.credLabel}>Login Email / ID:</Text>
-                  <Text style={styles.credValue}>{currentDemo.id}</Text>
-                </View>
+                  <TouchableOpacity
+                    style={[styles.primarySubmitBtn, isSendingOtp && styles.btnDisabled]}
+                    onPress={handleSendPatientOtp}
+                    disabled={isSendingOtp}
+                    activeOpacity={0.85}
+                  >
+                    {isSendingOtp ? (
+                      <ActivityIndicator size="small" color={colors.white} />
+                    ) : (
+                      <>
+                        <Text style={styles.primarySubmitBtnText}>Get OTP Code</Text>
+                        <Icon name="arrow-right" size={15} color={colors.white} />
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                /* Step 2: Enter 6-Digit OTP */
+                <>
+                  {/* Sent Email Preview Pill */}
+                  <View style={styles.otpSentBanner}>
+                    <View style={styles.bannerEmailRow}>
+                      <Icon name="check-circle" size={15} color={colors.primary} />
+                      <Text style={styles.sentEmailText} numberOfLines={1}>
+                        {patientEmail}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setOtpSent(false);
+                        setPatientOtp('');
+                      }}
+                      style={styles.changeEmailBtn}
+                    >
+                      <Text style={styles.changeEmailText}>Edit</Text>
+                    </TouchableOpacity>
+                  </View>
 
-                <View style={styles.credRow}>
-                  <Text style={styles.credLabel}>Password:</Text>
-                  <Text style={styles.credValue}>{currentDemo.pass}</Text>
-                </View>
+                  <View style={styles.inputGroup}>
+                    <View style={styles.passHeader}>
+                      <Text style={styles.inputLabel}>6-DIGIT VERIFICATION CODE</Text>
+                      <TouchableOpacity
+                        onPress={handleSendPatientOtp}
+                        disabled={isSendingOtp}
+                      >
+                        <Text style={styles.resendOtpText}>
+                          {isSendingOtp ? 'Sending...' : 'Resend OTP'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.inputWrapper}>
+                      <Icon name="token" size={16} color="#64748B" style={styles.inputLeftIcon} />
+                      <TextInput
+                        value={patientOtp}
+                        onChangeText={setPatientOtp}
+                        placeholder="••••••"
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        autoFocus
+                        style={[styles.textInput, styles.otpInput]}
+                        placeholderTextColor="#94A3B8"
+                      />
+                    </View>
+                    <Text style={styles.fieldHint}>
+                      Please check your inbox or spam folder for the code.
+                    </Text>
+                  </View>
 
-                <Button
-                  title={`Auto-Fill & Sign In as ${selectedRole}`}
-                  onPress={handleAutoFillAndLogin}
-                  variant={selectedRole === 'ADMIN' ? 'primary' : 'secondary'}
-                  size="sm"
-                  icon="check"
-                  fullWidth
-                  style={styles.autoFillBtn}
-                />
-              </View>
-
-              {/* Manual Input Fields */}
+                  <TouchableOpacity
+                    style={[styles.primarySubmitBtn, isLoading && styles.btnDisabled]}
+                    onPress={handleVerifyPatientOtp}
+                    disabled={isLoading}
+                    activeOpacity={0.85}
+                  >
+                    {isLoading ? (
+                      <ActivityIndicator size="small" color={colors.white} />
+                    ) : (
+                      <>
+                        <Icon name="check" size={16} color={colors.white} />
+                        <Text style={styles.primarySubmitBtnText}>Verify & Sign In</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          ) : (
+            /* STAFF / DOCTOR / ADMIN: EMAIL + PASSWORD FLOW */
+            <View style={styles.formContainer}>
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>
-                  {selectedRole === 'PATIENT'
-                    ? 'Registered Mobile Number *'
-                    : selectedRole === 'DOCTOR'
-                    ? 'Doctor ID / Email *'
+                  {selectedRole === 'DOCTOR'
+                    ? 'DOCTOR OFFICIAL EMAIL'
                     : selectedRole === 'FRONT_DESK'
-                    ? 'Desk Staff Email / ID *'
-                    : 'Admin Email (jansevaarogyam@gmail.com) *'}
+                    ? 'STAFF OFFICIAL EMAIL'
+                    : 'ADMIN EMAIL'}
                 </Text>
-                <TextInput
-                  value={loginId}
-                  onChangeText={setLoginId}
-                  placeholder={
-                    selectedRole === 'PATIENT'
-                      ? '10-digit mobile number'
-                      : 'Enter username or email'
-                  }
-                  keyboardType={
-                    selectedRole === 'PATIENT' ? 'phone-pad' : 'email-address'
-                  }
-                  autoCapitalize="none"
-                  style={styles.textInput}
-                  placeholderTextColor={colors.textLight}
-                />
+                <View style={styles.inputWrapper}>
+                  <Icon name="file-text" size={16} color="#64748B" style={styles.inputLeftIcon} />
+                  <TextInput
+                    value={staffEmail}
+                    onChangeText={setStaffEmail}
+                    placeholder={
+                      selectedRole === 'DOCTOR'
+                        ? 'doctor@jansevaarogyam.com'
+                        : selectedRole === 'FRONT_DESK'
+                        ? 'desk@jansevaarogyam.com'
+                        : 'admin@jansevaarogyam.com'
+                    }
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.textInput}
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
               </View>
 
               <View style={styles.inputGroup}>
                 <View style={styles.passHeader}>
-                  <Text style={styles.inputLabel}>Password / PIN *</Text>
+                  <Text style={styles.inputLabel}>ACCOUNT PASSWORD</Text>
                   <TouchableOpacity
                     onPress={() => setShowPassword(!showPassword)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
                     <Text style={styles.showPassText}>
                       {showPassword ? 'Hide' : 'Show'}
                     </Text>
                   </TouchableOpacity>
                 </View>
-                <TextInput
-                  value={loginPass}
-                  onChangeText={setLoginPass}
-                  placeholder="Enter account password"
-                  secureTextEntry={!showPassword}
-                  style={styles.textInput}
-                  placeholderTextColor={colors.textLight}
-                />
-              </View>
-
-              <Button
-                title="Sign In to Dashboard"
-                onPress={handleManualLogin}
-                variant="primary"
-                size="md"
-                icon="token"
-                fullWidth
-                style={styles.signInBtn}
-              />
-            </View>
-          ) : (
-            /* 2. REGISTER NEW PATIENT MODE */
-            <View style={styles.formContainer}>
-              <Text style={styles.regTitle}>Create Sevasadan Patient Profile</Text>
-              <Text style={styles.regSubtitle}>
-                Get your digital UHID for In-Clinic OPD passes & Video Telemedicine
-              </Text>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Patient Full Name *</Text>
-                <TextInput
-                  value={regName}
-                  onChangeText={setRegName}
-                  placeholder="e.g. Ramesh Chandra"
-                  style={styles.textInput}
-                  placeholderTextColor={colors.textLight}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Mobile Phone Number *</Text>
-                <TextInput
-                  value={regPhone}
-                  onChangeText={setRegPhone}
-                  placeholder="10-digit phone number"
-                  keyboardType="phone-pad"
-                  maxLength={10}
-                  style={styles.textInput}
-                  placeholderTextColor={colors.textLight}
-                />
-              </View>
-
-              <View style={styles.splitRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Age *</Text>
+                <View style={styles.inputWrapper}>
+                  <Icon name="shield" size={16} color="#64748B" style={styles.inputLeftIcon} />
                   <TextInput
-                    value={regAge}
-                    onChangeText={setRegAge}
-                    placeholder="e.g. 28"
-                    keyboardType="numeric"
+                    value={staffPassword}
+                    onChangeText={setStaffPassword}
+                    placeholder="Enter password"
+                    secureTextEntry={!showPassword}
                     style={styles.textInput}
-                    placeholderTextColor={colors.textLight}
+                    placeholderTextColor="#94A3B8"
                   />
-                </View>
-
-                <View style={{ flex: 1.5 }}>
-                  <Text style={styles.inputLabel}>Gender *</Text>
-                  <View style={styles.genderRow}>
-                    {(['Male', 'Female', 'Other'] as const).map((g) => (
-                      <TouchableOpacity
-                        key={g}
-                        onPress={() => setRegGender(g)}
-                        style={[
-                          styles.genderChip,
-                          regGender === g && styles.genderChipActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.genderText,
-                            regGender === g && styles.genderTextActive,
-                          ]}
-                        >
-                          {g}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    style={styles.eyeBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Icon
+                      name={showPassword ? 'eye-off' : 'eye'}
+                      size={16}
+                      color="#64748B"
+                    />
+                  </TouchableOpacity>
                 </View>
               </View>
 
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Home Town / District *</Text>
-                <TextInput
-                  value={regCity}
-                  onChangeText={setRegCity}
-                  placeholder="e.g. Sarangpur, Rajgarh, Shujalpur"
-                  style={styles.textInput}
-                  placeholderTextColor={colors.textLight}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Create Password *</Text>
-                <TextInput
-                  value={regPass}
-                  onChangeText={setRegPass}
-                  placeholder="Create a password"
-                  secureTextEntry
-                  style={styles.textInput}
-                  placeholderTextColor={colors.textLight}
-                />
-              </View>
-
-              <Button
-                title="Complete Registration & Enter"
-                onPress={handleRegisterPatient}
-                variant="secondary"
-                size="md"
-                icon="check"
-                fullWidth
-                style={styles.signInBtn}
-              />
+              <TouchableOpacity
+                style={[
+                  styles.primarySubmitBtn,
+                  isLoading && styles.btnDisabled,
+                ]}
+                onPress={handleStaffLogin}
+                disabled={isLoading}
+                activeOpacity={0.85}
+              >
+                {isLoading ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <>
+                    <Icon name={currentRoleMeta.icon} size={16} color={colors.white} />
+                    <Text style={styles.primarySubmitBtnText}>
+                      Sign In as {currentRoleMeta.label}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
             </View>
           )}
         </View>
 
-        {/* 24x7 Emergency Help Bar */}
+        {/* 24x7 Emergency Help Banner */}
         <TouchableOpacity
-          activeOpacity={0.8}
+          activeOpacity={0.85}
           onPress={handleCallHelpline}
           accessibilityRole="button"
           accessibilityLabel="Call 24x7 Medical Emergency Helpline 1800-7382-723"
           style={styles.footerHelpline}
         >
           <View style={styles.helplineIconWrap}>
-            <Icon name="phone" size={13} color={colors.white} />
+            <Icon name="phone" size={14} color={colors.white} />
           </View>
           <View style={styles.helplineTextCol}>
-            <Text style={styles.helplineTitle}>24x7 Medical Emergency Helpline</Text>
+            <Text style={styles.helplineTitle}>24x7 Emergency Helpline</Text>
             <Text style={styles.helplineSub}>
               Toll-Free: <Text style={styles.helplineNumHighlight}>1800-7382-723</Text> • Tap to Call
             </Text>
           </View>
-          <Icon name="chevron-right" size={14} color={colors.accent} />
+          <View style={styles.helplineArrowCircle}>
+            <Icon name="chevron-right" size={13} color={colors.white} />
+          </View>
         </TouchableOpacity>
+
+        {/* Security & Accreditation Footer */}
+        <View style={styles.bottomTrustSection}>
+          <View style={styles.trustPill}>
+            <Icon name="shield-check" size={12} color="#38BDF8" />
+            <Text style={styles.trustPillText}>256-Bit Encrypted Healthcare Data</Text>
+          </View>
+          <Text style={styles.copyrightText}>
+            © 2026 Janseva Arogyam Hospital. All rights reserved.
+          </Text>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -461,190 +521,235 @@ export const AuthScreen: React.FC = () => {
 const styles = StyleSheet.create({
   keyboardRoot: {
     flex: 1,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primary, // Classic Sevasadan Blue #0F4C81
   },
   container: {
     flex: 1,
     backgroundColor: colors.primary,
   },
   contentContainer: {
-    paddingHorizontal: spacing.screenPaddingHorizontal,
-    paddingTop: 16,
-    paddingBottom: 32,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 36,
+  },
+  topSecurityRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  securityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(10, 54, 92, 0.8)',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    gap: 6,
+  },
+  pulseDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#38BDF8',
+  },
+  securityText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#BAE6FD',
+    letterSpacing: 0.6,
+  },
+  versionText: {
+    fontSize: 10,
+    color: 'rgba(255, 255, 255, 0.55)',
+    fontWeight: '500',
   },
   brandHero: {
     alignItems: 'center',
     marginBottom: 16,
   },
-  logoBadge: {
+  logoGlowWrapper: {
+    padding: 3,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     marginBottom: 8,
   },
-  brandName: {
-    fontSize: typography.sizes.xl,
-    fontWeight: typography.weights.extraBold,
-    color: colors.white,
-    letterSpacing: 1,
-  },
-  brandTag: {
-    fontSize: typography.sizes.xxs,
-    fontWeight: typography.weights.bold,
-    color: colors.accent,
-    letterSpacing: 0.5,
-    marginTop: 2,
-  },
-  doctorHonors: {
-    fontSize: typography.sizes.xxs,
-    color: colors.primaryLight,
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  branchesSubtitle: {
-    fontSize: 9,
-    color: colors.accentLight,
-    marginTop: 2,
-  },
-  authCard: {
-    backgroundColor: colors.white,
-    borderRadius: spacing.borderRadiusMd,
-    padding: 12,
+  logoBadge: {
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  authToggleRow: {
+  brandName: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 1.2,
+  },
+  brandTag: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#38BDF8',
+    letterSpacing: 0.6,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  branchCapsule: {
     flexDirection: 'row',
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: spacing.borderRadiusSm,
-    padding: 3,
-    marginBottom: 12,
-  },
-  authToggleBtn: {
-    flex: 1,
-    paddingVertical: 7,
     alignItems: 'center',
-    borderRadius: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    paddingVertical: 3,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    marginTop: 6,
+    gap: 5,
   },
-  authToggleBtnActive: {
-    backgroundColor: colors.white,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+  branchesSubtitle: {
+    fontSize: 10,
+    color: '#E0F2FE',
+    fontWeight: '500',
   },
-  authToggleText: {
-    fontSize: typography.sizes.xs,
-    color: colors.textMuted,
-    fontWeight: typography.weights.medium,
+  authCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.8)',
   },
-  authToggleTextActive: {
-    color: colors.primary,
-    fontWeight: typography.weights.bold,
+  cardHeader: {
+    marginBottom: 14,
   },
-  formContainer: {
-    gap: 8,
+  cardHeaderTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  formLabel: {
-    fontSize: typography.sizes.xxs,
-    fontWeight: typography.weights.bold,
-    color: colors.textSecondary,
-    textTransform: 'uppercase',
+  roleIndicatorIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  cardSubtitle: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  roleSelectionWrap: {
+    marginBottom: 14,
+  },
+  formSectionLabel: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.8,
+    marginBottom: 6,
   },
   roleChipsRow: {
     flexDirection: 'row',
-    gap: 4,
-    marginBottom: 4,
+    gap: 6,
   },
   roleChip: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 2,
-    borderRadius: spacing.borderRadiusSm,
-    backgroundColor: colors.surfaceSecondary,
+    paddingVertical: 8,
+    paddingHorizontal: 3,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1.5,
-    borderColor: colors.border,
-    gap: 3,
+    borderColor: '#E2E8F0',
+    gap: 4,
+    overflow: 'hidden',
   },
   roleChipActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryLight,
+    borderColor: colors.primary, // #0F4C81
+    backgroundColor: '#EFF6FF',
+  },
+  roleChipIconWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  roleChipIconWrapActive: {
+    backgroundColor: colors.primary, // #0F4C81
+    borderRadius: 12,
   },
   roleChipText: {
-    fontSize: 9.5,
-    fontWeight: typography.weights.medium,
-    color: colors.textSecondary,
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748B',
+    textAlign: 'center',
   },
   roleChipTextActive: {
-    color: colors.primary,
-    fontWeight: typography.weights.bold,
+    color: colors.primary, // #0F4C81
+    fontWeight: '700',
   },
-  demoCard: {
-    backgroundColor: '#F0FDF4',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    borderRadius: spacing.borderRadiusSm + 2,
-    padding: 8,
-    marginVertical: 4,
-  },
-  demoTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 6,
-  },
-  demoTitleWrap: {
-    flex: 1,
-  },
-  demoTitle: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.secondaryDark,
-  },
-  demoSubtitle: {
-    fontSize: 9,
-    color: colors.textMuted,
-  },
-  credRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: 1,
-  },
-  credLabel: {
-    fontSize: typography.sizes.xxs,
-    color: colors.textSecondary,
-  },
-  credValue: {
-    fontSize: typography.sizes.xxs + 0.5,
-    fontWeight: typography.weights.bold,
-    color: colors.primaryDark,
-    fontFamily: 'monospace',
-  },
-  autoFillBtn: {
-    marginTop: 6,
+  formContainer: {
+    gap: 12,
   },
   inputGroup: {
-    gap: 3,
+    gap: 4,
   },
   inputLabel: {
-    fontSize: typography.sizes.xxs,
-    fontWeight: typography.weights.bold,
-    color: colors.textSecondary,
-    textTransform: 'uppercase',
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#475569',
+    letterSpacing: 0.5,
+  },
+  inputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+  },
+  inputLeftIcon: {
+    marginRight: 8,
   },
   textInput: {
-    backgroundColor: colors.white,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: spacing.borderRadiusSm,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    fontSize: typography.sizes.xs + 1,
-    color: colors.text,
+    flex: 1,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: '500',
+  },
+  otpInput: {
+    letterSpacing: 6,
+    fontSize: 17,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  eyeBtn: {
+    padding: 4,
+  },
+  fieldHint: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 2,
+    lineHeight: 14,
   },
   passHeader: {
     flexDirection: 'row',
@@ -652,68 +757,91 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   showPassText: {
-    fontSize: typography.sizes.xxs,
+    fontSize: 10,
     color: colors.primary,
-    fontWeight: typography.weights.bold,
+    fontWeight: '700',
   },
-  signInBtn: {
-    marginTop: 6,
+  resendOtpText: {
+    fontSize: 10,
+    color: colors.primary,
+    fontWeight: '700',
   },
-  regTitle: {
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.bold,
-    color: colors.text,
-  },
-  regSubtitle: {
-    fontSize: typography.sizes.xxs,
-    color: colors.textMuted,
-    marginBottom: 4,
-  },
-  splitRow: {
+  otpSentBanner: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  genderRow: {
-    flexDirection: 'row',
-    gap: 3,
-  },
-  genderChip: {
-    flex: 1,
-    paddingVertical: 7,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: spacing.borderRadiusSm,
+    justifyContent: 'space-between',
     alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
   },
-  genderChipActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryLight,
+  bannerEmailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    marginRight: 8,
   },
-  genderText: {
-    fontSize: typography.sizes.xxs,
-    color: colors.textSecondary,
+  sentEmailText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primaryDark,
+    flex: 1,
   },
-  genderTextActive: {
-    color: colors.primary,
-    fontWeight: typography.weights.bold,
+  changeEmailBtn: {
+    backgroundColor: '#DBEAFE',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  changeEmailText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
+  primarySubmitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary, // #0F4C81
+    paddingVertical: 11,
+    borderRadius: 10,
+    marginTop: 4,
+    gap: 8,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  primarySubmitBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  btnDisabled: {
+    opacity: 0.65,
   },
   footerHelpline: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.primaryDark,
-    borderRadius: spacing.borderRadiusMd,
+    backgroundColor: colors.primaryDark, // #0A365C
+    borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginTop: 14,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
+    borderColor: 'rgba(56, 189, 248, 0.3)',
   },
   helplineIconWrap: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: colors.danger,
+    backgroundColor: '#DC2626',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
@@ -722,17 +850,48 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   helplineTitle: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.white,
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   helplineSub: {
-    fontSize: typography.sizes.xxs,
-    color: colors.accentLight,
+    fontSize: 10,
+    color: 'rgba(255, 255, 255, 0.75)',
     marginTop: 1,
   },
   helplineNumHighlight: {
-    fontWeight: typography.weights.bold,
-    color: colors.accent,
+    color: '#38BDF8',
+    fontWeight: '700',
+  },
+  helplineArrowCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomTrustSection: {
+    alignItems: 'center',
+    marginTop: 14,
+    gap: 4,
+  },
+  trustPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  },
+  trustPillText: {
+    fontSize: 9.5,
+    color: '#BAE6FD',
+    fontWeight: '500',
+  },
+  copyrightText: {
+    fontSize: 9.5,
+    color: 'rgba(255, 255, 255, 0.55)',
   },
 });

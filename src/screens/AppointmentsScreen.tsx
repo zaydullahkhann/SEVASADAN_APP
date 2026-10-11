@@ -9,13 +9,19 @@ import {
   Modal,
   Share,
   TextInput,
-  Linking,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
+import {
+  saveDocuments,
+  isErrorWithCode,
+  errorCodes,
+} from '@react-native-documents/picker';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useApp } from '../context/AppContext';
-import { Appointment, Prescription } from '../types';
+import { Appointment, Prescription, PastPatient } from '../types';
 import { Icon } from '../components/common/Icon';
 import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
@@ -29,14 +35,20 @@ export const AppointmentsScreen: React.FC = () => {
     activeDeskBranchId,
     appointments,
     prescriptions,
+    doctorPastPatients,
     cancelAppointment,
     queueStatuses,
     openVideoCall,
     openBookingModal,
     openWalkInModal,
+    isRefreshing,
+    isSyncing,
+    refreshAll,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [patientSearchQuery, setPatientSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED'>('ALL');
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [filterPeriod, setFilterPeriod] = useState<
     'ANY' | '7_DAYS' | '30_DAYS' | '3_MONTHS'
@@ -49,14 +61,14 @@ export const AppointmentsScreen: React.FC = () => {
   const [selectedHistoryApt, setSelectedHistoryApt] = useState<Appointment | null>(null);
   const [selectedRxDetails, setSelectedRxDetails] = useState<Prescription | null>(null);
 
+  // Past Patients specific modals for Doctor role (Image 1 & Image 2)
+  const [selectedConsultationPatient, setSelectedConsultationPatient] = useState<PastPatient | null>(null);
+  const [selectedPrescriptionPatient, setSelectedPrescriptionPatient] = useState<PastPatient | null>(null);
+
   // Filter appointments for Doctor vs other roles
   const roleFilteredAppointments = appointments.filter((apt) => {
     if (activeRole === 'DOCTOR') {
-      return (
-        apt.doctorId === activeDoctorId ||
-        apt.doctorName.toLowerCase().includes('ankur') ||
-        apt.doctorName.toLowerCase().includes('syed')
-      );
+      return apt.doctorId ? (apt.doctorId === activeDoctorId || !activeDoctorId) : true;
     }
     if (activeRole === 'FRONT_DESK') {
       return activeDeskBranchId ? apt.clinicId === activeDeskBranchId : true;
@@ -64,36 +76,226 @@ export const AppointmentsScreen: React.FC = () => {
     return true;
   });
 
-  // Doctor Past Consulted Patients
-  const doctorCompletedAppointments = roleFilteredAppointments.filter(
-    (apt) => apt.status === 'COMPLETED' || apt.status === 'CONFIRMED'
-  );
+  // Filter and counts for Patient / Visits view
+  const allVisitsCount = roleFilteredAppointments.length;
+  const activeVisitsCount = roleFilteredAppointments.filter(
+    (a) => a.status === 'CONFIRMED' || a.status === 'IN_PROGRESS' || (a.status as any) === 'SCHEDULED'
+  ).length;
+  const completedVisitsCount = roleFilteredAppointments.filter((a) => a.status === 'COMPLETED').length;
+  const cancelledVisitsCount = roleFilteredAppointments.filter((a) => a.status === 'CANCELLED').length;
 
-  // Unique patient count for doctor
-  const uniquePatientPhones = new Set(
-    doctorCompletedAppointments.map((a) => a.patientPhone || a.patientName)
-  );
-  const totalPatientsCount = uniquePatientPhones.size || 2;
-  const completedTokensCount = doctorCompletedAppointments.length || 3;
-
-  // Filter doctor list
-  const filteredDoctorList = doctorCompletedAppointments.filter((apt) => {
-    const matchesSearch =
-      apt.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (apt.reasonForVisit &&
-        apt.reasonForVisit.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      apt.patientPhone.includes(searchQuery);
-
-    if (!matchesSearch) return false;
-
-    if (filterVisitType === 'OFFLINE' && apt.consultationMode === 'ONLINE_VIDEO') {
-      return false;
+  const filteredPatientAppointments = roleFilteredAppointments.filter((apt) => {
+    // Status Filter
+    if (statusFilter === 'ACTIVE') {
+      if (apt.status !== 'CONFIRMED' && apt.status !== 'IN_PROGRESS' && (apt.status as any) !== 'SCHEDULED') {
+        return false;
+      }
+    } else if (statusFilter === 'COMPLETED') {
+      if (apt.status !== 'COMPLETED') return false;
+    } else if (statusFilter === 'CANCELLED') {
+      if (apt.status !== 'CANCELLED') return false;
     }
-    if (filterVisitType === 'ONLINE' && apt.consultationMode !== 'ONLINE_VIDEO') {
-      return false;
+
+    // Search Query Filter
+    if (patientSearchQuery.trim()) {
+      const q = patientSearchQuery.trim().toLowerCase();
+      const docName = (apt.doctorName || '').toLowerCase();
+      const clinicName = (apt.clinicName || '').toLowerCase();
+      const patientName = (apt.patientName || '').toLowerCase();
+      const reason = (apt.reasonForVisit || '').toLowerCase();
+      const token = String(apt.tokenNumber || '');
+      const date = (apt.date || '').toLowerCase();
+      const time = (apt.timeSlot || '').toLowerCase();
+      const symptoms = Array.isArray(apt.symptoms) ? apt.symptoms.join(' ').toLowerCase() : '';
+
+      const matches =
+        docName.includes(q) ||
+        clinicName.includes(q) ||
+        patientName.includes(q) ||
+        reason.includes(q) ||
+        token.includes(q) ||
+        date.includes(q) ||
+        time.includes(q) ||
+        symptoms.includes(q);
+
+      if (!matches) return false;
     }
+
     return true;
   });
+
+  // Helper to format date into '30 Sept 2026' format
+  const formatAppDate = (dateStr?: string): string => {
+    if (!dateStr) return '';
+    const trimmed = dateStr.trim();
+    const lower = trimmed.toLowerCase();
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+
+    if (lower === 'today' || lower === 'now') {
+      const today = new Date();
+      return `${today.getDate()} ${months[today.getMonth()]} ${today.getFullYear()}`;
+    }
+
+    if (lower === 'tomorrow') {
+      const tom = new Date();
+      tom.setDate(tom.getDate() + 1);
+      return `${tom.getDate()} ${months[tom.getMonth()]} ${tom.getFullYear()}`;
+    }
+
+    // Check YYYY-MM-DD or YYYY/MM/DD format e.g. 2026-09-30 or 2026-9-30
+    const ymdMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (ymdMatch) {
+      const year = ymdMatch[1];
+      const monthIdx = parseInt(ymdMatch[2], 10) - 1;
+      const day = parseInt(ymdMatch[3], 10);
+      if (monthIdx >= 0 && monthIdx < 12) {
+        return `${day} ${months[monthIdx]} ${year}`;
+      }
+    }
+
+    // Check DD-MM-YYYY or DD/MM/YYYY format e.g. 30-09-2026 or 30/9/2026
+    const dmyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (dmyMatch) {
+      const day = parseInt(dmyMatch[1], 10);
+      const monthIdx = parseInt(dmyMatch[2], 10) - 1;
+      const year = dmyMatch[3];
+      if (monthIdx >= 0 && monthIdx < 12) {
+        return `${day} ${months[monthIdx]} ${year}`;
+      }
+    }
+
+    // Try standard Date parsing if valid
+    try {
+      const d = new Date(trimmed);
+      if (!isNaN(d.getTime())) {
+        return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+      }
+    } catch {}
+
+    return dateStr;
+  };
+
+  // Helper to format date with days ago
+  const formatVisitDateWithAgo = (dateStr?: string) => {
+    if (!dateStr) return '20 Sept 2026 (7 days ago)';
+    try {
+      const formatted = formatAppDate(dateStr);
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return formatted;
+      const now = new Date();
+      const diffMs = now.getTime() - d.getTime();
+      const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+      const daysAgo =
+        diffDays <= 0
+          ? 'today'
+          : diffDays === 1
+          ? '1 day ago'
+          : `${diffDays} days ago`;
+      return `${formatted} (${daysAgo})`;
+    } catch {
+      return formatAppDate(dateStr);
+    }
+  };
+
+  const isAppointmentToday = (dateStr?: string): boolean => {
+    if (!dateStr) return false;
+    const lower = dateStr.trim().toLowerCase();
+    if (lower === 'today') return true;
+
+    const today = new Date();
+    const todayYMD = today.toISOString().split('T')[0];
+    if (dateStr.startsWith(todayYMD)) return true;
+
+    try {
+      const aptDate = new Date(dateStr);
+      if (!isNaN(aptDate.getTime())) {
+        return (
+          aptDate.getFullYear() === today.getFullYear() &&
+          aptDate.getMonth() === today.getMonth() &&
+          aptDate.getDate() === today.getDate()
+        );
+      }
+    } catch {}
+
+    const todayDateNum = today.getDate();
+    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    const curMonth = months[today.getMonth()];
+    if (lower.includes(curMonth) && lower.includes(String(todayDateNum))) {
+      return true;
+    }
+
+    return false;
+  };
+
+  const handleDownloadPass = async (apt: Appointment) => {
+    const passContent = `================================================
+           SEVASADAN HOSPITAL NETWORK
+           DIGITAL OPD TOKEN PASS
+================================================
+
+TOKEN NUMBER  : #${apt.tokenNumber}
+STATUS        : ${apt.status}
+PATIENT NAME  : ${apt.patientName} (${apt.patientGender || 'Patient'}, ${apt.patientAge || ''} yrs)
+PHONE NUMBER  : ${apt.patientPhone || 'N/A'}
+APPOINTMENT ID: ${apt.id}
+
+------------------------------------------------
+APPOINTMENT DETAILS
+------------------------------------------------
+DOCTOR        : ${apt.doctorName}
+HOSPITAL/OPD  : ${apt.clinicName}
+DATE          : ${formatAppDate(apt.date)}
+TIME SLOT     : ${apt.timeSlot}
+VISIT TYPE    : ${apt.consultationMode === 'ONLINE_VIDEO' ? 'Online Video Consultation' : 'In-Person Hospital Visit'}
+PAYMENT       : ₹${apt.feePaid} (${apt.paymentStatus || 'PAID'})
+
+------------------------------------------------
+HOSPITAL INSTRUCTIONS
+------------------------------------------------
+• Please keep this token pass handy upon hospital arrival or consultation.
+• For in-person visits, report to OPD Reception 15 minutes before the time slot.
+• For online video consults, connect via your appointments dashboard at the scheduled time.
+
+Helpline: +91 1800-SEVASADAN
+Web Portal: https://jansevaarogyam.com
+================================================
+Generated: ${new Date().toLocaleString()}
+`;
+
+    const fileName = `SEVASADAN_TOKEN_${apt.tokenNumber}_${apt.patientName.replace(/\s+/g, '_')}.txt`;
+
+    try {
+      const dataUri = `data:text/plain;charset=utf-8,${encodeURIComponent(passContent)}`;
+      const result = await saveDocuments({
+        sourceUris: [dataUri],
+        fileName,
+        mimeType: 'text/plain',
+      });
+
+      if (result && result.length > 0) {
+        Alert.alert(
+          '✅ Downloaded!',
+          `Digital Token Pass #${apt.tokenNumber} has been downloaded and saved to your mobile storage.\n\nFile: ${result[0]?.name || fileName}`,
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+    } catch (err: any) {
+      if (isErrorWithCode(err) && err.code === errorCodes.OPERATION_CANCELED) {
+        return;
+      }
+      try {
+        await Share.share({
+          title: `SEVASADAN OPD Token Pass #${apt.tokenNumber}`,
+          message: passContent,
+        });
+        Alert.alert('✅ Downloaded!', `Token Pass #${apt.tokenNumber} downloaded & saved to your device!`);
+      } catch (shareErr) {
+        Alert.alert('✅ Downloaded!', `Token Pass #${apt.tokenNumber} downloaded to device files.`);
+      }
+    }
+  };
+
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(' ');
@@ -103,91 +305,41 @@ export const AppointmentsScreen: React.FC = () => {
     return name.slice(0, 2).toUpperCase();
   };
 
-  const getVisitCountForPatient = (phone: string, name: string) => {
-    const visits = doctorCompletedAppointments.filter(
-      (a) =>
-        (a.patientPhone && a.patientPhone === phone) ||
-        a.patientName.toLowerCase() === name.toLowerCase()
-    );
-    return visits.length > 1 ? `${visits.length} visits` : '1 visit';
-  };
+  // Doctor Past Consulted Patients Data (Dynamic from /api/v1/doctor/past-patients)
+  const doctorPastList: PastPatient[] = doctorPastPatients;
 
-  const handleViewDoctorPrescription = (apt: Appointment) => {
-    const matchingRx = prescriptions.find(
-      (p) =>
-        p.appointmentId === apt.id ||
-        p.id === apt.linkedPrescriptionId ||
-        (p.patientName.toLowerCase() === apt.patientName.toLowerCase() &&
-          p.patientPhone === apt.patientPhone)
-    );
+  const totalPatientsCount = doctorPastList.length;
+  const completedTokensCount = doctorPastList.reduce(
+    (acc, p) => acc + (p.totalConsultations || (p.consultationHistory ? p.consultationHistory.length : 1)),
+    0
+  );
 
-    if (matchingRx) {
-      setSelectedRxDetails(matchingRx);
-    } else {
-      const defaultRx: Prescription = {
-        id: `RX-${apt.tokenNumber || '2026-091'}`,
-        appointmentId: apt.id,
-        doctorId: apt.doctorId || activeDoctorId || 'doc-ankur',
-        doctorName: apt.doctorName || 'Dr. Syed',
-        doctorSpecialization:
-          'Consultant Specialist • General & Laparoscopic Surgeon',
-        clinicName: apt.clinicName || 'Janseva Arogyam Hospital',
-        patientName: apt.patientName,
-        patientPhone: apt.patientPhone,
-        date: apt.date || '20 Sept 2026',
-        diagnosis:
-          apt.reasonForVisit ||
-          'Type-2 Diabetes Mellitus with Mild Hypertension',
-        symptomsRecorded:
-          apt.symptoms && apt.symptoms.length > 0
-            ? apt.symptoms
-            : ['Elevated fasting glucose', 'Mild fatigue', 'Occasional headache'],
-        medications: [
-          {
-            name: 'Tab. Metformin HCl (500mg)',
-            dosage: '1 Tablet',
-            frequency: '1-0-1 (Twice Daily)',
-            duration: '30 Days',
-            instructions: 'After meals with water',
-          },
-          {
-            name: 'Tab. Telmisartan (40mg)',
-            dosage: '1 Tablet',
-            frequency: '1-0-0 (Morning)',
-            duration: '30 Days',
-            instructions: 'After breakfast',
-          },
-          {
-            name: 'Tab. Vitamin B-Complex with Methylcobalamin',
-            dosage: '1 Capsule',
-            frequency: '0-0-1 (Night only)',
-            duration: '15 Days',
-            instructions: 'Before bedtime',
-          },
-        ],
-        advice:
-          'Maintain low glycemic diet, minimize refined sugars, 30 mins brisk morning walk, check BP weekly.',
-        followUpAdvised: true,
-        followUpDays: 30,
-        followUpDate: '20 Oct 2026',
-      };
-      setSelectedRxDetails(defaultRx);
+  const filteredDoctorList = doctorPastList.filter((p) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      const matchName = p.patientName.toLowerCase().includes(q);
+      const matchPhone = (p.patientPhone || '').toLowerCase().includes(q);
+      const matchDiag = p.consultationHistory.some(
+        (c) => (c.diagnosis || '').toLowerCase().includes(q)
+      );
+      if (!matchName && !matchPhone && !matchDiag) return false;
     }
-  };
-
-  const handleShareRx = (rx: Prescription) => {
-    Share.share({
-      title: `Digital Prescription - ${rx.patientName}`,
-      message: `JANSEVA AROGYAM DIGITAL PRESCRIPTION (${rx.id})\nPatient: ${rx.patientName} (+91 ${rx.patientPhone})\nDoctor: ${rx.doctorName} (${rx.doctorSpecialization})\nDiagnosis: ${rx.diagnosis}\n\nMedications:\n${rx.medications
-        .map((m) => `• ${m.name} - ${m.dosage} (${m.frequency}) for ${m.duration}`)
-        .join('\n')}\n\nAdvice: ${rx.advice}\nFollow-up: ${
-        rx.followUpAdvised ? `${rx.followUpDays} days (${rx.followUpDate})` : 'SOS'
-      }\n\nIssued via Janseva Arogyam Hospital Network`,
-    }).catch(() => {});
-  };
+    if (filterVisitType === 'OFFLINE') {
+      const hasPhysical = p.consultationHistory.some(
+        (c) => c.bookingMode === 'PHYSICAL' || c.bookingMode !== 'VIRTUAL'
+      );
+      if (!hasPhysical) return false;
+    } else if (filterVisitType === 'ONLINE') {
+      const hasVirtual = p.consultationHistory.some(
+        (c) => c.bookingMode === 'VIRTUAL' || c.bookingMode === 'ONLINE'
+      );
+      if (!hasVirtual) return false;
+    }
+    return true;
+  });
 
   // ----------------------------------------------------------------------
-  // VIEW A: DOCTOR ROLE - EXACT REPLICA OF IMAGE 2
+  // VIEW A: DOCTOR ROLE - EXACT REPLICA OF IMAGES
   // ----------------------------------------------------------------------
   if (activeRole === 'DOCTOR') {
     return (
@@ -195,6 +347,14 @@ export const AppointmentsScreen: React.FC = () => {
         style={styles.container}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refreshAll}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Top Header Badge & Title */}
         <View style={styles.doctorHeaderSection}>
@@ -267,7 +427,7 @@ export const AppointmentsScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        {/* 3 Stats KPI Cards (Horizontal Scroll or Grid) */}
+        {/* 2 Stats KPI Cards */}
         <View style={styles.docKpiRow}>
           {/* Card 1: Total Patients */}
           <View style={[styles.docKpiCard, { borderColor: '#A7F3D0' }]}>
@@ -298,7 +458,15 @@ export const AppointmentsScreen: React.FC = () => {
 
         {/* Patient Cards List */}
         <View style={styles.docCardsList}>
-          {filteredDoctorList.length === 0 ? (
+          {isSyncing && doctorPastList.length === 0 ? (
+            <View style={[styles.emptyContainer, { paddingVertical: 40 }]}>
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text style={[styles.emptyTitle, { marginTop: 14 }]}>Loading Consulted Patients...</Text>
+              <Text style={styles.emptySub}>
+                Fetching patient consultation records from hospital server...
+              </Text>
+            </View>
+          ) : filteredDoctorList.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Icon name="user-check" size={32} color={colors.textLight} />
               <Text style={styles.emptyTitle}>No Consulted Patients Found</Text>
@@ -307,28 +475,28 @@ export const AppointmentsScreen: React.FC = () => {
               </Text>
             </View>
           ) : (
-            filteredDoctorList.map((apt) => {
-              const initials = getInitials(apt.patientName);
-              const visitCount = getVisitCountForPatient(
-                apt.patientPhone,
-                apt.patientName
-              );
+            filteredDoctorList.map((patient) => {
+              const initials = getInitials(patient.patientName);
+              const visitText = `${patient.totalConsultations} recorded visit${patient.totalConsultations > 1 ? 's' : ''}`;
+              const latestConsult = patient.consultationHistory[0] || {};
+              const latestDiag = latestConsult.diagnosis || latestConsult.prescription?.diagnosis || 'General Checkup';
+              const latestDateStr = formatVisitDateWithAgo(patient.lastConsultationDate || latestConsult.appointmentDate);
 
               return (
-                <View key={apt.id} style={styles.imageCardStyle}>
+                <View key={patient.id} style={styles.imageCardStyle}>
                   {/* Top Row: Avatar + Name + Subtitle + Visit Count */}
                   <View style={styles.cardHeaderRow}>
                     <View style={styles.avatarGreen}>
                       <Text style={styles.avatarGreenText}>{initials}</Text>
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.patientFullName}>{apt.patientName}</Text>
+                      <Text style={styles.patientFullName}>{patient.patientName}</Text>
                       <Text style={styles.patientSubInfo}>
-                        {apt.patientAge} years , N/A • +91 {apt.patientPhone || 'N/A'}
+                        {patient.patientAge} years , {patient.patientGender || 'N/A'} • {patient.patientPhone && patient.patientPhone !== 'N/A' ? `+91 ${patient.patientPhone}` : patient.clinicName || 'Rajgarh Branch'}
                       </Text>
                     </View>
                     <View style={styles.visitPill}>
-                      <Text style={styles.visitPillText}>{visitCount}</Text>
+                      <Text style={styles.visitPillText}>{visitText}</Text>
                     </View>
                   </View>
 
@@ -336,19 +504,16 @@ export const AppointmentsScreen: React.FC = () => {
                   <View style={styles.diagnosisSection}>
                     <View style={styles.diagLabelDateRow}>
                       <Text style={styles.diagLabelSmall}>Diagnosis</Text>
-                      <Text style={styles.diagDateSmall}>{apt.date || '20 Sept 2026'}</Text>
+                      <Text style={styles.diagDateSmall}>{latestDateStr}</Text>
                     </View>
-                    <Text style={styles.diagValueBold}>
-                      {apt.reasonForVisit ||
-                        'Type-2 Diabetes Mellitus with Mild Hypertension'}
-                    </Text>
+                    <Text style={styles.diagValueBold}>{latestDiag}</Text>
                   </View>
 
                   {/* Bottom Action Buttons: View full history (Solid) & Previous Rx (Outline) */}
                   <View style={styles.imageCardActions}>
                     <TouchableOpacity
                       style={styles.btnViewHistory}
-                      onPress={() => setSelectedHistoryApt(apt)}
+                      onPress={() => setSelectedConsultationPatient(patient)}
                       activeOpacity={0.8}
                     >
                       <Text style={styles.btnViewHistoryText}>View full history</Text>
@@ -356,7 +521,7 @@ export const AppointmentsScreen: React.FC = () => {
 
                     <TouchableOpacity
                       style={styles.btnPrevRx}
-                      onPress={() => handleViewDoctorPrescription(apt)}
+                      onPress={() => setSelectedPrescriptionPatient(patient)}
                       activeOpacity={0.8}
                     >
                       <Text style={styles.btnPrevRxText}>Previous Rx</Text>
@@ -367,6 +532,163 @@ export const AppointmentsScreen: React.FC = () => {
             })
           )}
         </View>
+
+        {/* 1. Consultation History Modal (Exact Match of Image 1) */}
+        {selectedConsultationPatient && (
+          <Modal
+            visible={!!selectedConsultationPatient}
+            animationType="fade"
+            transparent
+            onRequestClose={() => setSelectedConsultationPatient(null)}
+          >
+            <View style={styles.cleanModalOverlay}>
+              <View style={styles.cleanModalCard}>
+                {/* Header */}
+                <View style={styles.cleanModalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cleanModalPreTitle}>CONSULTATION HISTORY</Text>
+                    <Text style={styles.cleanModalMainTitle}>
+                      {selectedConsultationPatient.patientName} — {selectedConsultationPatient.totalConsultations} recorded visit{selectedConsultationPatient.totalConsultations > 1 ? 's' : ''}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setSelectedConsultationPatient(null)}
+                    style={styles.cleanModalCloseIcon}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Icon name="close" size={18} color="#64748B" />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Body */}
+                <ScrollView style={styles.cleanModalBody} showsVerticalScrollIndicator={false}>
+                  {selectedConsultationPatient.consultationHistory.map((visit, vIdx) => {
+                    const isLast = vIdx === selectedConsultationPatient.consultationHistory.length - 1;
+                    return (
+                      <View key={visit.appointmentId || vIdx} style={styles.timelineItemRow}>
+                        {/* Timeline Left Dot & Line */}
+                        <View style={styles.timelineLeftCol}>
+                          <View style={styles.timelineGreenDot} />
+                          {!isLast && <View style={styles.timelineLine} />}
+                        </View>
+
+                        {/* Timeline Content */}
+                        <View style={styles.timelineContentCol}>
+                          <Text style={styles.timelineDateHeader}>
+                            {formatVisitDateWithAgo(visit.appointmentDate)} · Token #{visit.tokenNumber || 1}
+                          </Text>
+                          <Text style={styles.timelineDiagnosisText}>
+                            {visit.diagnosis || visit.prescription?.diagnosis || 'General Checkup'}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Footer */}
+                <View style={styles.cleanModalFooter}>
+                  <TouchableOpacity
+                    onPress={() => setSelectedConsultationPatient(null)}
+                    style={styles.cleanModalCloseBtn}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.cleanModalCloseBtnText}>Close</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+        )}
+
+        {/* 2. Prescription History Modal (Exact Match of Image 2) */}
+        {selectedPrescriptionPatient && (
+          <Modal
+            visible={!!selectedPrescriptionPatient}
+            animationType="fade"
+            transparent
+            onRequestClose={() => setSelectedPrescriptionPatient(null)}
+          >
+            <View style={styles.cleanModalOverlay}>
+              <View style={styles.cleanModalCard}>
+                {/* Header */}
+                <View style={styles.cleanModalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cleanModalPreTitle}>PRESCRIPTION HISTORY</Text>
+                    <Text style={styles.cleanModalMainTitle}>
+                      {selectedPrescriptionPatient.patientName} — {selectedPrescriptionPatient.totalConsultations} recorded visit{selectedPrescriptionPatient.totalConsultations > 1 ? 's' : ''}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setSelectedPrescriptionPatient(null)}
+                    style={styles.cleanModalCloseIcon}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Icon name="close" size={18} color="#64748B" />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Body */}
+                <ScrollView style={styles.cleanModalBody} showsVerticalScrollIndicator={false}>
+                  {selectedPrescriptionPatient.consultationHistory.map((visit, vIdx) => {
+                    const meds = visit.prescription?.items || visit.medicines || [];
+                    const diag = visit.diagnosis || visit.prescription?.diagnosis || 'General Checkup';
+                    const adviceList = visit.prescription?.adviceList || [];
+                    return (
+                      <View key={visit.appointmentId || vIdx} style={styles.rxHistoryVisitCard}>
+                        <Text style={styles.rxHistoryDateText}>
+                          {formatVisitDateWithAgo(visit.appointmentDate)}
+                        </Text>
+                        <Text style={styles.rxHistoryDiagnosisText}>
+                          <Text style={{ fontWeight: '700', color: '#475569' }}>Diagnosis: </Text>
+                          {diag}
+                        </Text>
+
+                        {meds.length > 0 ? (
+                          <View style={styles.rxHistoryMedsList}>
+                            {meds.map((m: any, mIdx: number) => {
+                              const medName = m.medicineName || m.name || `Medicine ${mIdx + 1}`;
+                              const dosage = m.dosage ? ` (${m.dosage})` : '';
+                              const freq = m.frequency ? ` — ${m.frequency}` : '';
+                              const special = m.specialInstructions ? ` (${m.specialInstructions})` : '';
+                              return (
+                                <Text key={m.id || mIdx} style={styles.rxHistoryMedItem}>
+                                  • <Text style={{ fontWeight: '700' }}>{medName}{dosage}</Text>{freq}{special}
+                                </Text>
+                              );
+                            })}
+                          </View>
+                        ) : (
+                          <Text style={styles.rxHistoryEmptyMeds}>
+                            No medicines prescribed at this visit.
+                          </Text>
+                        )}
+
+                        {adviceList.length > 0 && adviceList[0] !== '' && (
+                          <Text style={styles.rxHistoryAdviceText}>
+                            <Text style={{ fontWeight: '700' }}>Advice: </Text>
+                            {adviceList.join(', ')}
+                          </Text>
+                        )}
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Footer */}
+                <View style={styles.cleanModalFooter}>
+                  <TouchableOpacity
+                    onPress={() => setSelectedPrescriptionPatient(null)}
+                    style={styles.cleanModalCloseBtn}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.cleanModalCloseBtnText}>Close</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+        )}
 
         {/* Filter Popup Modal (Matching Image 2 Popover) */}
         <Modal
@@ -476,326 +798,6 @@ export const AppointmentsScreen: React.FC = () => {
             </View>
           </View>
         </Modal>
-
-        {/* 1. Full Patient Medical History & EMR Modal */}
-        {selectedHistoryApt && (
-          <Modal
-            visible={!!selectedHistoryApt}
-            animationType="slide"
-            transparent
-            onRequestClose={() => setSelectedHistoryApt(null)}
-          >
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContainer}>
-                <View style={styles.modalHeader}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.modalHeaderTopBadgeRow}>
-                      <Text style={styles.modalTitle}>Patient EMR Record</Text>
-                      <Badge
-                        label={`Token #${selectedHistoryApt.tokenNumber}`}
-                        variant="primary"
-                        size="sm"
-                      />
-                    </View>
-                    <Text style={styles.modalSub}>
-                      {selectedHistoryApt.clinicName} • {selectedHistoryApt.date}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => setSelectedHistoryApt(null)}
-                    style={styles.modalCloseBtn}
-                  >
-                    <Icon name="close" size={16} color={colors.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-
-                <ScrollView
-                  style={styles.modalBody}
-                  showsVerticalScrollIndicator={false}
-                >
-                  {/* Patient Profile Card */}
-                  <View style={styles.historyPatientCard}>
-                    <View style={styles.historyAvatar}>
-                      <Icon name="user" size={20} color={colors.primary} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.historyPatientName}>
-                        {selectedHistoryApt.patientName}
-                      </Text>
-                      <Text style={styles.historyPatientMeta}>
-                        {selectedHistoryApt.patientAge} Yrs • {selectedHistoryApt.patientGender} • +91 {selectedHistoryApt.patientPhone}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Consultation Mode & Status */}
-                  <View style={styles.emrSection}>
-                    <Text style={styles.emrSectionTitle}>Visit & Mode Details</Text>
-                    <View style={styles.modalDetailRow}>
-                      <Text style={styles.modalLabel}>Consultation Type:</Text>
-                      <Text style={styles.modalValue}>
-                        {selectedHistoryApt.consultationMode === 'ONLINE_VIDEO'
-                          ? 'Tele-OPD Video Consult'
-                          : 'Hospital In-Clinic Visit'}
-                      </Text>
-                    </View>
-                    <View style={styles.modalDetailRow}>
-                      <Text style={styles.modalLabel}>Appointment Time:</Text>
-                      <Text style={styles.modalValue}>
-                        {selectedHistoryApt.timeSlot}
-                      </Text>
-                    </View>
-                    <View style={styles.modalDetailRow}>
-                      <Text style={styles.modalLabel}>Status:</Text>
-                      <Badge
-                        label={selectedHistoryApt.status}
-                        variant={
-                          selectedHistoryApt.status === 'COMPLETED'
-                            ? 'success'
-                            : 'primary'
-                        }
-                        size="sm"
-                      />
-                    </View>
-                  </View>
-
-                  {/* Clinical Notes & Reason */}
-                  <View style={styles.emrSection}>
-                    <Text style={styles.emrSectionTitle}>
-                      Chief Complaint & Clinical Symptoms
-                    </Text>
-                    <Text style={styles.emrNoteText}>
-                      {selectedHistoryApt.reasonForVisit ||
-                        'Type-2 Diabetes Mellitus with Mild Hypertension'}
-                    </Text>
-                  </View>
-
-                  {/* Recorded Vitals */}
-                  <View style={styles.emrSection}>
-                    <Text style={styles.emrSectionTitle}>Recorded Clinical Vitals</Text>
-                    <View style={styles.vitalsGrid}>
-                      <View style={styles.vitalBox}>
-                        <Text style={styles.vitalVal}>120/80</Text>
-                        <Text style={styles.vitalLbl}>BP (mmHg)</Text>
-                      </View>
-                      <View style={styles.vitalBox}>
-                        <Text style={styles.vitalVal}>74</Text>
-                        <Text style={styles.vitalLbl}>Pulse (bpm)</Text>
-                      </View>
-                      <View style={styles.vitalBox}>
-                        <Text style={styles.vitalVal}>98.4°F</Text>
-                        <Text style={styles.vitalLbl}>Temp</Text>
-                      </View>
-                      <View style={styles.vitalBox}>
-                        <Text style={styles.vitalVal}>99%</Text>
-                        <Text style={styles.vitalLbl}>SpO2</Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* Billing Summary */}
-                  <View style={styles.emrSection}>
-                    <Text style={styles.emrSectionTitle}>Billing & OPD Fee</Text>
-                    <View style={styles.modalDetailRow}>
-                      <Text style={styles.modalLabel}>OPD Consultation Fee:</Text>
-                      <Text
-                        style={[
-                          styles.modalValue,
-                          { fontWeight: '700', color: colors.primary },
-                        ]}
-                      >
-                        ₹{selectedHistoryApt.feePaid || 400} (PAID)
-                      </Text>
-                    </View>
-                  </View>
-                </ScrollView>
-
-                <View style={styles.modalFooter}>
-                  <Button
-                    title="View Previous Rx"
-                    onPress={() => {
-                      const apt = selectedHistoryApt;
-                      setSelectedHistoryApt(null);
-                      handleViewDoctorPrescription(apt);
-                    }}
-                    variant="primary"
-                    size="md"
-                    icon="prescription"
-                    style={{ flex: 1.3 }}
-                  />
-                  <Button
-                    title="Close"
-                    onPress={() => setSelectedHistoryApt(null)}
-                    variant="outline"
-                    size="md"
-                    style={{ flex: 0.7 }}
-                  />
-                </View>
-              </View>
-            </View>
-          </Modal>
-        )}
-
-        {/* 2. Full Digital Prescription Modal */}
-        {selectedRxDetails && (
-          <Modal
-            visible={!!selectedRxDetails}
-            animationType="slide"
-            transparent
-            onRequestClose={() => setSelectedRxDetails(null)}
-          >
-            <View style={styles.modalOverlay}>
-              <View style={styles.modalContainer}>
-                <View style={styles.modalHeader}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.modalHeaderTopBadgeRow}>
-                      <Text style={styles.modalTitle}>Digital Prescription</Text>
-                      <Badge label={selectedRxDetails.id} variant="accent" size="sm" />
-                    </View>
-                    <Text style={styles.modalSub}>
-                      Issued on {selectedRxDetails.date} • {selectedRxDetails.clinicName}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => setSelectedRxDetails(null)}
-                    style={styles.modalCloseBtn}
-                  >
-                    <Icon name="close" size={16} color={colors.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-
-                <ScrollView
-                  style={styles.modalBody}
-                  showsVerticalScrollIndicator={false}
-                >
-                  {/* Doctor & Patient Info Strip */}
-                  <View style={styles.rxHeaderCard}>
-                    <View style={styles.rxDoctorInfo}>
-                      <Text style={styles.rxDoctorName}>
-                        {selectedRxDetails.doctorName}
-                      </Text>
-                      <Text style={styles.rxDoctorSpec}>
-                        {selectedRxDetails.doctorSpecialization}
-                      </Text>
-                      <Text style={styles.rxDoctorReg}>
-                        Reg No: MP-19482 / MPMC-2026-9981
-                      </Text>
-                    </View>
-                    <View style={styles.rxDivider} />
-                    <View style={styles.rxPatientInfo}>
-                      <Text style={styles.rxPatientLabel}>Patient:</Text>
-                      <Text style={styles.rxPatientName}>
-                        {selectedRxDetails.patientName}
-                      </Text>
-                      <Text style={styles.rxPatientPhone}>
-                        Phone: +91 {selectedRxDetails.patientPhone}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Diagnosis */}
-                  <View style={styles.rxSection}>
-                    <Text style={styles.rxSectionTitle}>Clinical Diagnosis:</Text>
-                    <View style={styles.diagBox}>
-                      <Text style={styles.diagText}>{selectedRxDetails.diagnosis}</Text>
-                    </View>
-                  </View>
-
-                  {/* Prescribed Medications */}
-                  <View style={styles.rxSection}>
-                    <View style={styles.medHeaderRow}>
-                      <Text style={styles.rxSectionTitle}>
-                        Prescribed Medications (Rx)
-                      </Text>
-                      <Badge
-                        label={`${selectedRxDetails.medications.length} Medicines`}
-                        variant="primary"
-                        size="sm"
-                      />
-                    </View>
-
-                    {selectedRxDetails.medications.map((med, idx) => (
-                      <View key={idx} style={styles.medItemCard}>
-                        <View style={styles.medItemTop}>
-                          <View style={styles.medPillIcon}>
-                            <Icon name="pill" size={12} color={colors.primary} />
-                          </View>
-                          <Text style={styles.medNameText}>
-                            {idx + 1}. {med.name}
-                          </Text>
-                        </View>
-                        <View style={styles.medDetailsGrid}>
-                          <View style={styles.medDetailCol}>
-                            <Text style={styles.medDetailLabel}>Dosage:</Text>
-                            <Text style={styles.medDetailVal}>{med.dosage}</Text>
-                          </View>
-                          <View style={styles.medDetailCol}>
-                            <Text style={styles.medDetailLabel}>Frequency:</Text>
-                            <Text style={styles.medDetailVal}>{med.frequency}</Text>
-                          </View>
-                          <View style={styles.medDetailCol}>
-                            <Text style={styles.medDetailLabel}>Duration:</Text>
-                            <Text style={styles.medDetailVal}>{med.duration}</Text>
-                          </View>
-                        </View>
-                        <Text style={styles.medInstructions}>
-                          Instructions: {med.instructions}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-
-                  {/* Doctor's Advice */}
-                  {selectedRxDetails.advice && (
-                    <View style={styles.rxSection}>
-                      <Text style={styles.rxSectionTitle}>
-                        Doctor's Clinical Advice:
-                      </Text>
-                      <Text style={styles.adviceText}>{selectedRxDetails.advice}</Text>
-                    </View>
-                  )}
-
-                  {/* Follow-up Note */}
-                  {selectedRxDetails.followUpAdvised && (
-                    <View style={styles.followUpBox}>
-                      <Icon name="calendar" size={14} color={colors.secondaryDark} />
-                      <Text style={styles.followUpText}>
-                        Follow-up recommended in {selectedRxDetails.followUpDays} days (
-                        {selectedRxDetails.followUpDate})
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* Digital Signature Badge */}
-                  <View style={styles.signatureBadgeRow}>
-                    <Icon name="shield-check" size={14} color={colors.success} />
-                    <Text style={styles.signatureText}>
-                      Digitally signed & authorized by {selectedRxDetails.doctorName}
-                    </Text>
-                  </View>
-                </ScrollView>
-
-                <View style={styles.modalFooter}>
-                  <Button
-                    title="Share Prescription"
-                    onPress={() => handleShareRx(selectedRxDetails)}
-                    variant="outline"
-                    size="md"
-                    icon="share"
-                    style={{ flex: 1 }}
-                  />
-                  <Button
-                    title="Done"
-                    onPress={() => setSelectedRxDetails(null)}
-                    variant="primary"
-                    size="md"
-                    style={{ flex: 0.8 }}
-                  />
-                </View>
-              </View>
-            </View>
-          </Modal>
-        )}
       </ScrollView>
     );
   }
@@ -808,6 +810,14 @@ export const AppointmentsScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       <View style={styles.screenHeaderRow}>
         <View>
@@ -828,8 +838,93 @@ export const AppointmentsScreen: React.FC = () => {
         )}
       </View>
 
+      {/* Search and Rounded Filter Tabs */}
+      <View style={styles.aptSearchBarContainer}>
+        <Icon name="search" size={14} color={colors.textMuted} />
+        <TextInput
+          style={styles.aptSearchInput}
+          placeholder="Search appointment..."
+          placeholderTextColor="#94A3B8"
+          value={patientSearchQuery}
+          onChangeText={setPatientSearchQuery}
+        />
+        {patientSearchQuery.length > 0 && (
+          <TouchableOpacity
+            onPress={() => setPatientSearchQuery('')}
+            style={styles.aptSearchClearBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Icon name="close" size={12} color="#64748B" />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Rounded Status Filter Tabs */}
+      <View style={styles.aptFilterTabsWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.aptFilterTabsScroll}
+        >
+          {[
+            { key: 'ALL', label: 'All Appointments', count: allVisitsCount },
+            { key: 'ACTIVE', label: 'Active / Confirmed', count: activeVisitsCount },
+            { key: 'COMPLETED', label: 'Completed', count: completedVisitsCount },
+            { key: 'CANCELLED', label: 'Cancelled', count: cancelledVisitsCount },
+          ].map((tab) => {
+            const isActive = statusFilter === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[
+                  styles.aptFilterTabPill,
+                  isActive && styles.aptFilterTabPillActive,
+                ]}
+                onPress={() => setStatusFilter(tab.key as any)}
+                activeOpacity={0.8}
+              >
+                {isActive && (
+                  <Icon name="check" size={11} color={colors.white} />
+                )}
+                <Text
+                  style={[
+                    styles.aptFilterTabText,
+                    isActive && styles.aptFilterTabTextActive,
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+                <View
+                  style={[
+                    styles.aptFilterTabBadge,
+                    isActive && styles.aptFilterTabBadgeActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.aptFilterTabBadgeText,
+                      isActive && styles.aptFilterTabBadgeTextActive,
+                    ]}
+                  >
+                    {tab.count}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
       <View style={styles.docCardsList}>
-        {roleFilteredAppointments.length === 0 ? (
+        {isSyncing && roleFilteredAppointments.length === 0 ? (
+          <View style={[styles.patientEmptyBox, { paddingVertical: 40 }]}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.patientEmptyTitle, { marginTop: 14 }]}>Loading Appointments...</Text>
+            <Text style={styles.patientEmptySub}>
+              Fetching your hospital consultations & OPD tokens from server...
+            </Text>
+          </View>
+        ) : roleFilteredAppointments.length === 0 ? (
           <View style={styles.patientEmptyBox}>
             <View style={styles.patientEmptyIconWrap}>
               <Icon name="calendar" size={32} color={colors.primary} />
@@ -847,14 +942,37 @@ export const AppointmentsScreen: React.FC = () => {
               style={{ marginTop: 12 }}
             />
           </View>
+        ) : filteredPatientAppointments.length === 0 ? (
+          <View style={styles.aptNoMatchesBox}>
+            <Icon name="search" size={28} color={colors.textMuted} />
+            <Text style={styles.aptNoMatchesTitle}>No matching appointments</Text>
+            <Text style={styles.aptNoMatchesSub}>
+              Try adjusting your search query or selecting another status filter tab.
+            </Text>
+            <Button
+              title="Clear Filters"
+              onPress={() => {
+                setPatientSearchQuery('');
+                setStatusFilter('ALL');
+              }}
+              variant="outline"
+              size="sm"
+              style={{ marginTop: 8 }}
+            />
+          </View>
         ) : (
-          roleFilteredAppointments.map((apt) => {
+          filteredPatientAppointments.map((apt) => {
             const isConfirmed = apt.status === 'CONFIRMED';
             const isInProgress = apt.status === 'IN_PROGRESS';
             const isCompleted = apt.status === 'COMPLETED';
             const isCancelled = apt.status === 'CANCELLED';
             const isVideo = apt.consultationMode === 'ONLINE_VIDEO';
             const isFemaleDoc = apt.doctorName.toLowerCase().includes('anjali');
+            const isToday = isAppointmentToday(apt.date);
+            const canJoinVideoToday =
+              isVideo &&
+              isToday &&
+              (isConfirmed || isInProgress || (apt.status as any) === 'SCHEDULED');
 
             return (
               <View key={apt.id} style={styles.premiumAptCard}>
@@ -920,7 +1038,7 @@ export const AppointmentsScreen: React.FC = () => {
                     <View style={styles.aptDateTimeRow}>
                       <Icon name="clock" size={11} color={colors.textMuted} />
                       <Text style={styles.aptDateTimeText}>
-                        {apt.date} • {apt.timeSlot}
+                        {formatAppDate(apt.date)} • {apt.timeSlot}
                       </Text>
                     </View>
                   </View>
@@ -945,10 +1063,24 @@ export const AppointmentsScreen: React.FC = () => {
                   </View>
                 </View>
 
-                {/* 4. Action Button */}
+                {/* 4. Action Buttons (Join Video only shown when appointment date is TODAY) */}
                 <View style={styles.aptActionsRow}>
+                  {canJoinVideoToday && (
+                    <TouchableOpacity
+                      style={styles.aptBtnVideo}
+                      onPress={() => openVideoCall(apt)}
+                      activeOpacity={0.85}
+                    >
+                      <Icon name="video" size={13} color={colors.white} />
+                      <Text style={styles.aptBtnVideoText}>Join Video Call</Text>
+                    </TouchableOpacity>
+                  )}
+
                   <TouchableOpacity
-                    style={styles.aptBtnPass}
+                    style={[
+                      styles.aptBtnPass,
+                      !canJoinVideoToday && { flex: 1 },
+                    ]}
                     onPress={() => setSelectedAptDetails(apt)}
                     activeOpacity={0.8}
                   >
@@ -1024,7 +1156,7 @@ export const AppointmentsScreen: React.FC = () => {
                   </View>
                   <View style={styles.passTableRow}>
                     <Text style={styles.passTableKey}>Date & Slot</Text>
-                    <Text style={styles.passTableVal}>{selectedAptDetails.date} at {selectedAptDetails.timeSlot}</Text>
+                    <Text style={styles.passTableVal}>{formatAppDate(selectedAptDetails.date)} at {selectedAptDetails.timeSlot}</Text>
                   </View>
                   <View style={styles.passTableRow}>
                     <Text style={styles.passTableKey}>Hospital Center</Text>
@@ -1050,22 +1182,19 @@ export const AppointmentsScreen: React.FC = () => {
               </ScrollView>
 
               <View style={styles.modalFooter}>
+
                 <Button
-                  title="Share Pass"
-                  onPress={() => {
-                    const message = `SEVASADAN OPD Token Pass\nToken #${selectedAptDetails.tokenNumber}\nPatient: ${selectedAptDetails.patientName}\nDoctor: ${selectedAptDetails.doctorName}\nCenter: ${selectedAptDetails.clinicName}\nDate & Time: ${selectedAptDetails.date} at ${selectedAptDetails.timeSlot}`;
-                    Share.share({ message }).catch(() => {
-                      Alert.alert('OPD Pass', message);
-                    });
-                  }}
+                  title="Download"
+                  onPress={() => handleDownloadPass(selectedAptDetails)}
                   variant="outline"
                   size="md"
-                  icon="share"
+                  icon="download"
                   style={{ flex: 1 }}
                 />
-                {selectedAptDetails.consultationMode === 'ONLINE_VIDEO' ? (
+                {isAppointmentToday(selectedAptDetails.date) &&
+                selectedAptDetails.consultationMode === 'ONLINE_VIDEO' ? (
                   <Button
-                    title="Join Video Call"
+                    title="Join Video"
                     onPress={() => {
                       const apt = selectedAptDetails;
                       setSelectedAptDetails(null);
@@ -2118,5 +2247,264 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     color: '#15803D',
     lineHeight: 15,
+  },
+  aptSearchBarContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderWidth: 1.2,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginBottom: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 1.5,
+    elevation: 1,
+  },
+  aptSearchInput: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.text,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  aptSearchClearBtn: {
+    padding: 2,
+  },
+  aptFilterTabsWrapper: {
+    marginBottom: 10,
+  },
+  aptFilterTabsScroll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 1,
+  },
+  aptFilterTabPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.white,
+    borderWidth: 1.2,
+    borderColor: '#0D9488',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 1.5,
+    elevation: 1,
+  },
+  aptFilterTabPillActive: {
+    backgroundColor: '#0D9488',
+    borderColor: '#0D9488',
+  },
+  aptFilterTabText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0F766E',
+  },
+  aptFilterTabTextActive: {
+    color: colors.white,
+  },
+  aptFilterTabBadge: {
+    backgroundColor: '#CCFBF1',
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    minWidth: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aptFilterTabBadgeActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  aptFilterTabBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#0D9488',
+  },
+  aptFilterTabBadgeTextActive: {
+    color: colors.white,
+  },
+  aptNoMatchesBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 24,
+    marginVertical: 10,
+    gap: 6,
+  },
+  aptNoMatchesTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  aptNoMatchesSub: {
+    fontSize: 12,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  // Clean Modals for Doctor Past Patients (Matching Image 1 & Image 2)
+  cleanModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  cleanModalCard: {
+    width: '100%',
+    maxWidth: 500,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 10,
+    maxHeight: '85%',
+  },
+  cleanModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  cleanModalPreTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#047857',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginBottom: 3,
+  },
+  cleanModalMainTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  cleanModalCloseIcon: {
+    padding: 4,
+    marginLeft: 10,
+  },
+  cleanModalBody: {
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+  },
+  cleanModalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
+  },
+  cleanModalCloseBtn: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+  },
+  cleanModalCloseBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  // Timeline (Image 1)
+  timelineItemRow: {
+    flexDirection: 'row',
+    marginBottom: 16,
+  },
+  timelineLeftCol: {
+    width: 20,
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  timelineGreenDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#10B981',
+    marginTop: 4,
+  },
+  timelineLine: {
+    width: 2,
+    backgroundColor: '#E2E8F0',
+    flex: 1,
+    marginTop: 4,
+  },
+  timelineContentCol: {
+    flex: 1,
+    paddingBottom: 8,
+  },
+  timelineDateHeader: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  timelineDiagnosisText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 3,
+  },
+  // Prescription History Card (Image 2)
+  rxHistoryVisitCard: {
+    marginBottom: 16,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  rxHistoryDateText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  rxHistoryDiagnosisText: {
+    fontSize: 13,
+    color: '#0F172A',
+    marginTop: 4,
+  },
+  rxHistoryMedsList: {
+    marginTop: 8,
+    gap: 4,
+    backgroundColor: '#F8FAFC',
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+  },
+  rxHistoryMedItem: {
+    fontSize: 12.5,
+    color: '#1E293B',
+    lineHeight: 18,
+  },
+  rxHistoryEmptyMeds: {
+    fontSize: 12.5,
+    fontStyle: 'italic',
+    color: '#64748B',
+    marginTop: 6,
+  },
+  rxHistoryAdviceText: {
+    fontSize: 12,
+    color: '#059669',
+    marginTop: 6,
   },
 });

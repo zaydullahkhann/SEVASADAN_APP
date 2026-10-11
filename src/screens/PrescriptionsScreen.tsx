@@ -7,6 +7,8 @@ import {
   Share,
   TouchableOpacity,
   Modal,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
@@ -18,7 +20,15 @@ import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
 
 export const PrescriptionsScreen: React.FC = () => {
-  const { activeRole, activeDoctorId, prescriptions, openBookingModal } = useApp();
+  const {
+    activeRole,
+    activeDoctorId,
+    prescriptions,
+    openBookingModal,
+    isRefreshing,
+    isSyncing,
+    refreshAll,
+  } = useApp();
   const [selectedRx, setSelectedRx] = useState<(typeof prescriptions)[0] | null>(null);
 
   const handleShareRx = (rxId: string, doc: string, diag: string) => {
@@ -55,6 +65,14 @@ export const PrescriptionsScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* Header */}
       <View style={styles.headerBar}>
@@ -77,7 +95,13 @@ export const PrescriptionsScreen: React.FC = () => {
         <Badge label={`${rolePrescriptions.length} Records`} variant="primary" size="sm" />
       </View>
 
-      {rolePrescriptions.length === 0 ? (
+      {isSyncing && rolePrescriptions.length === 0 ? (
+        <View style={[styles.emptyContainer, { paddingVertical: 40 }]}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={[styles.emptyTitle, { marginTop: 14 }]}>Loading Prescriptions...</Text>
+          <Text style={styles.emptySub}>Fetching your medical prescriptions from hospital server...</Text>
+        </View>
+      ) : rolePrescriptions.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Icon name="prescription" size={36} color={colors.textLight} />
           <Text style={styles.emptyTitle}>No Prescriptions Yet</Text>

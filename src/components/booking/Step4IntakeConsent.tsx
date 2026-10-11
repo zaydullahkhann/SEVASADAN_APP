@@ -86,7 +86,7 @@ export const Step4IntakeConsent: React.FC<Step4Props> = ({
           value={reasonForVisit}
           onChangeText={(text) => onUpdate('reasonForVisit', text)}
           placeholder="e.g. Swelling since 3 days, child has difficulty walking, recurring fever..."
-          placeholderTextColor={colors.textLight}
+          placeholderTextColor="#64748B"
           multiline
           numberOfLines={3}
           style={styles.textArea}

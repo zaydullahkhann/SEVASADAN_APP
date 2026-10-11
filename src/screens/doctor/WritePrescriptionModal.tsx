@@ -8,6 +8,8 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -53,17 +55,17 @@ export const WritePrescriptionModal: React.FC = () => {
   const [newMedFreq, setNewMedFreq] = useState<string>('1-0-1');
   const [newMedDuration, setNewMedDuration] = useState<string>('5 Days');
 
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
   useEffect(() => {
     if (prescriptionModalApt) {
       setDiagnosis(
-        prescriptionModalApt.reasonForVisit.includes('healing')
+        prescriptionModalApt.reasonForVisit?.includes('healing')
           ? 'Post-Operative Inguinal Herniotomy Review (Normal Healing)'
-          : `Clinical Evaluation: ${prescriptionModalApt.reasonForVisit}`
+          : `Clinical Evaluation: ${prescriptionModalApt.reasonForVisit || 'Routine Consultation'}`
       );
     }
   }, [prescriptionModalApt]);
-
-  if (!prescriptionModalApt) return null;
 
   const handleAddMed = () => {
     if (!newMedName.trim()) {
@@ -87,34 +89,39 @@ export const WritePrescriptionModal: React.FC = () => {
     setMedications((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleSignAndIssue = () => {
+  const handleSignAndIssue = async () => {
     if (!diagnosis.trim()) {
       Alert.alert('Missing Diagnosis', 'Please enter a diagnosis.');
       return;
     }
+    if (!prescriptionModalApt) return;
 
     const calculatedFollowUpDate = '15 Sep 2026';
+    setIsSubmitting(true);
+    try {
+      await completeConsultation(prescriptionModalApt.id, {
+        patientName: prescriptionModalApt.patientName,
+        patientPhone: prescriptionModalApt.patientPhone,
+        doctorName: prescriptionModalApt.doctorName,
+        doctorSpecialization: 'MCh Pediatric & Laparoscopic Surgeon',
+        clinicName: prescriptionModalApt.clinicName,
+        diagnosis,
+        symptomsRecorded: prescriptionModalApt.symptoms,
+        medications,
+        advice,
+        followUpDays,
+        followUpDate: calculatedFollowUpDate,
+        followUpAdvised,
+      });
 
-    completeConsultation(prescriptionModalApt.id, {
-      patientName: prescriptionModalApt.patientName,
-      patientPhone: prescriptionModalApt.patientPhone,
-      doctorName: prescriptionModalApt.doctorName,
-      doctorSpecialization: 'MCh Pediatric & Laparoscopic Surgeon',
-      clinicName: prescriptionModalApt.clinicName,
-      diagnosis,
-      symptomsRecorded: prescriptionModalApt.symptoms,
-      medications,
-      advice,
-      followUpDays,
-      followUpDate: calculatedFollowUpDate,
-      followUpAdvised,
-    });
-
-    closePrescriptionModal();
-    Alert.alert(
-      'Prescription Signed & Issued',
-      `Prescription generated for ${prescriptionModalApt.patientName}.\nToken #${prescriptionModalApt.tokenNumber} marked as completed.`
-    );
+      closePrescriptionModal();
+      Alert.alert(
+        'Prescription Signed & Issued',
+        `Prescription generated for ${prescriptionModalApt.patientName}.\nToken #${prescriptionModalApt.tokenNumber} marked as completed.`
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const diagnosisPresets = [
@@ -127,12 +134,15 @@ export const WritePrescriptionModal: React.FC = () => {
 
   return (
     <Modal
-      visible={isPrescriptionModalOpen}
+      visible={Boolean(isPrescriptionModalOpen && prescriptionModalApt)}
       animationType="slide"
       transparent={true}
       onRequestClose={closePrescriptionModal}
     >
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.backdrop}
+      >
         <View style={styles.container}>
           {/* Header */}
           <View style={styles.header}>
@@ -143,7 +153,7 @@ export const WritePrescriptionModal: React.FC = () => {
               <View>
                 <Text style={styles.headerTitle}>Write & Sign Prescription</Text>
                 <Text style={styles.headerSub}>
-                  {prescriptionModalApt.patientName} ({prescriptionModalApt.patientAge}y, {prescriptionModalApt.patientGender}) • Token #{prescriptionModalApt.tokenNumber}
+                  {prescriptionModalApt?.patientName || 'Patient'} ({prescriptionModalApt?.patientAge || '30'}y, {prescriptionModalApt?.patientGender || 'Male'}) • Token #{prescriptionModalApt?.tokenNumber || '001'}
                 </Text>
               </View>
             </View>
@@ -152,7 +162,12 @@ export const WritePrescriptionModal: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.body}
+            contentContainerStyle={{ paddingBottom: 20 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             {/* Diagnosis Section */}
             <Text style={styles.sectionLabel}>1. Diagnosis & Clinical Findings *</Text>
             <TextInput
@@ -160,7 +175,7 @@ export const WritePrescriptionModal: React.FC = () => {
               onChangeText={setDiagnosis}
               placeholder="e.g. Post-Operative Inguinal Herniotomy Review"
               style={styles.input}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor="#64748B"
             />
 
             {/* Quick Presets */}
@@ -206,7 +221,7 @@ export const WritePrescriptionModal: React.FC = () => {
                 onChangeText={setNewMedName}
                 placeholder="Medicine Name (e.g. Syrup Amox-Clav)"
                 style={styles.miniInput}
-                placeholderTextColor={colors.textLight}
+                placeholderTextColor="#64748B"
               />
               <View style={styles.medMetaRow}>
                 <TextInput
@@ -214,21 +229,21 @@ export const WritePrescriptionModal: React.FC = () => {
                   onChangeText={setNewMedDosage}
                   placeholder="Dosage"
                   style={[styles.miniInput, { flex: 1 }]}
-                  placeholderTextColor={colors.textLight}
+                  placeholderTextColor="#64748B"
                 />
                 <TextInput
                   value={newMedFreq}
                   onChangeText={setNewMedFreq}
                   placeholder="Freq (1-0-1)"
                   style={[styles.miniInput, { flex: 1 }]}
-                  placeholderTextColor={colors.textLight}
+                  placeholderTextColor="#64748B"
                 />
                 <TextInput
                   value={newMedDuration}
                   onChangeText={setNewMedDuration}
                   placeholder="Duration"
                   style={[styles.miniInput, { flex: 1 }]}
-                  placeholderTextColor={colors.textLight}
+                  placeholderTextColor="#64748B"
                 />
                 <Button
                   title="Add"
@@ -249,7 +264,7 @@ export const WritePrescriptionModal: React.FC = () => {
               multiline
               numberOfLines={2}
               style={[styles.input, { minHeight: 45 }]}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor="#64748B"
             />
 
             {/* Follow-up Advised (Journey 4 Link) */}
@@ -309,10 +324,12 @@ export const WritePrescriptionModal: React.FC = () => {
               size="sm"
               icon="check"
               style={{ flex: 2 }}
+              loading={isSubmitting}
+              disabled={isSubmitting}
             />
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

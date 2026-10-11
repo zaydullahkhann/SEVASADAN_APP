@@ -4,8 +4,7 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { ConsultationMode, PaymentMethod } from '../../types';
-import { DOCTORS } from '../../data/doctors';
-import { CLINICS } from '../../data/clinics';
+import { useApp } from '../../context/AppContext';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
 
@@ -24,9 +23,18 @@ export const Step5Payment: React.FC<Step5Props> = ({
   paymentMethod,
   onSelectPaymentMethod,
 }) => {
+  const { doctors, adminBranches } = useApp();
   const isOnline = consultationMode === 'ONLINE_VIDEO';
-  const doctor = DOCTORS.find((d) => d.id === doctorId) || DOCTORS[0];
-  const clinic = CLINICS.find((c) => c.id === clinicId) || CLINICS[0];
+  const doctor = doctors.find((d) => d.id === doctorId) || doctors[0] || {
+    id: doctorId,
+    name: 'Specialist Consultant',
+    consultationFeeOnline: 400,
+    consultationFeeClinic: 300,
+  };
+  const clinic = adminBranches.find((c) => c.id === clinicId) || adminBranches[0] || {
+    id: clinicId,
+    name: 'Main Hospital Branch',
+  };
   const fee = isOnline ? doctor.consultationFeeOnline : doctor.consultationFeeClinic;
 
   return (

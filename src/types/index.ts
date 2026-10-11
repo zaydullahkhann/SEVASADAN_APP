@@ -80,15 +80,38 @@ export interface CareService {
 
 export interface RevenueAuditRecord {
   id: string;
+  paymentId?: string;
   patientName: string;
+  patientPhone?: string;
   doctorName: string;
   clinicName: string;
   clinicId: string;
-  method: 'CASH' | 'ONLINE_UPI' | 'NET_BANKING';
+  method: 'CASH' | 'ONLINE' | 'ONLINE_UPI' | 'NET_BANKING' | string;
   amount: number;
-  status: 'PAID' | 'PENDING' | 'SETTLED';
+  status: 'PAID' | 'PENDING' | 'SETTLED' | string;
   date: string;
   tokenNumber?: string;
+}
+
+export interface RevenueAuditSummary {
+  totalGrossRevenue: number;
+  onlineCollections: number;
+  offlineCash: number;
+  doctorPerformance?: any[];
+}
+
+export interface AdminDashboardStats {
+  totalNetworkRevenue: number;
+  onlineRevenue: number;
+  cashRevenue: number;
+  totalConsultations: number;
+  totalBookedAppointments: number;
+  totalRescheduledAppointments: number;
+  totalCancelledAppointments: number;
+  totalConfirmedAppointments: number;
+  totalCompletedAppointments: number;
+  activeBranchesCount: number;
+  activeDoctorsCount: number;
 }
 
 export interface EMRLogRecord {
@@ -165,6 +188,31 @@ export interface Prescription {
   followUpAdvised: boolean;
 }
 
+export interface PastConsultation {
+  appointmentId: string;
+  appointmentDate: string;
+  timeSlot: string;
+  tokenNumber: number | string;
+  bookingMode: string;
+  prescription?: any;
+  diagnosis?: string;
+  symptoms?: string[] | string;
+  medicines?: any[];
+}
+
+export interface PastPatient {
+  id: string;
+  patientName: string;
+  patientPhone: string;
+  patientAge: number | string;
+  patientGender: string;
+  totalConsultations: number;
+  lastConsultationDate: string;
+  lastTokenNumber: number | string;
+  clinicName: string;
+  consultationHistory: PastConsultation[];
+}
+
 export interface TokenQueueStatus {
   clinicId: string;
   clinicName: string;
@@ -223,10 +271,10 @@ export interface DemoCredential {
 export const DEMO_CREDENTIALS: Record<UserRole, DemoCredential> = {
   PATIENT: {
     role: 'PATIENT',
-    id: '9826000000',
-    pass: 'patient123',
+    id: 'patient@jansevaarogyam.com',
+    pass: '1234',
     name: 'Aarav Sharma',
-    subtitle: 'Existing Patient Profile',
+    subtitle: 'Existing Patient (Email OTP Verification)',
     clinicId: 'sarangpur',
   },
   DOCTOR: {

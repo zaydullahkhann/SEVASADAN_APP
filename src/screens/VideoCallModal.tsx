@@ -19,6 +19,7 @@ import {
   generateLiveKitToken,
   getAppointmentRoomName,
 } from '../services/livekitConfig';
+import { patientApi, doctorApi } from '../services/api';
 import { LiveKitSetupModal } from '../components/video/LiveKitSetupModal';
 import { LiveKitVideoFeed } from '../components/video/LiveKitVideoFeed';
 
@@ -50,15 +51,30 @@ export const VideoCallModal: React.FC = () => {
 
   useEffect(() => {
     if (activeVideoAppointment && isLiveKitActive) {
-      const room = getAppointmentRoomName(activeVideoAppointment.id);
-      const participant = localPartyName;
-      generateLiveKitToken(room, participant).then((tok) => {
+      const fetchBackendToken = async () => {
+        try {
+          const res = isDoctorRole
+            ? await doctorApi.joinVideoCall(activeVideoAppointment.id)
+            : await patientApi.joinVideoCall(activeVideoAppointment.id);
+          if (res?.token) {
+            setLiveKitToken(res.token);
+            return;
+          }
+        } catch (e) {
+          console.log('[VIDEO] Falling back to client-generated token');
+        }
+
+        const room = getAppointmentRoomName(activeVideoAppointment.id);
+        const participant = localPartyName;
+        const tok = await generateLiveKitToken(room, participant);
         if (tok) {
           setLiveKitToken(tok);
         }
-      });
+      };
+
+      fetchBackendToken();
     }
-  }, [activeVideoAppointment, isLiveKitActive, localPartyName]);
+  }, [activeVideoAppointment, isLiveKitActive, localPartyName, isDoctorRole]);
 
   useEffect(() => {
     let timer: any;
@@ -77,9 +93,9 @@ export const VideoCallModal: React.FC = () => {
     callEndedHandledRef.current = false;
   }, [activeVideoAppointment?.id]);
 
-  if (!activeVideoAppointment || (activeRole !== 'DOCTOR' && activeRole !== 'PATIENT')) {
-    return null;
-  }
+  const isCallActive = Boolean(
+    activeVideoAppointment && (activeRole === 'DOCTOR' || activeRole === 'PATIENT')
+  );
 
   const formatTimer = (totalSeconds: number) => {
     const mins = Math.floor(totalSeconds / 60);
@@ -180,19 +196,20 @@ export const VideoCallModal: React.FC = () => {
           text: 'End Consultation',
           style: 'destructive',
           onPress: () => {
-            // Generate a real-time digital prescription for this patient
-            addPrescription({
-              id: `rx-tele-${Date.now()}`,
-              appointmentId: activeVideoAppointment.id,
-              patientName: activeVideoAppointment.patientName,
-              patientPhone: activeVideoAppointment.patientPhone,
-              doctorName: activeVideoAppointment.doctorName,
-              doctorSpecialization: 'Pediatric Surgeon (Telemedicine)',
-              clinicName: activeVideoAppointment.clinicName,
-              date: 'Today',
-              diagnosis: 'Telemedicine Clinical Review - Healing Normal',
-              symptomsRecorded: activeVideoAppointment.symptoms,
-              medications: [
+            if (activeVideoAppointment) {
+              // Generate a real-time digital prescription for this patient
+              addPrescription({
+                id: `rx-tele-${Date.now()}`,
+                appointmentId: activeVideoAppointment.id,
+                patientName: activeVideoAppointment.patientName,
+                patientPhone: activeVideoAppointment.patientPhone,
+                doctorName: activeVideoAppointment.doctorName,
+                doctorSpecialization: 'Pediatric Surgeon (Telemedicine)',
+                clinicName: activeVideoAppointment.clinicName,
+                date: 'Today',
+                diagnosis: 'Telemedicine Clinical Review - Healing Normal',
+                symptomsRecorded: activeVideoAppointment.symptoms,
+                medications: [
                 {
                   name: 'Syrup Paracetamol (120mg/5ml)',
                   dosage: '5 ml',
@@ -225,15 +242,16 @@ export const VideoCallModal: React.FC = () => {
                 },
               ]
             );
-          },
+          }
         },
-      ]
-    );
-  };
+      },
+    ]
+  );
+};
 
   return (
     <Modal
-      visible={!!activeVideoAppointment}
+      visible={isCallActive}
       animationType="slide"
       transparent={false}
       onRequestClose={handleEndCall}
@@ -269,16 +287,16 @@ export const VideoCallModal: React.FC = () => {
             )}
           />
 
-          {/* Top Bar Overlay */}
-          <View style={styles.topBar}>
-            <View style={styles.docDetails}>
-              <Text style={styles.docName}>
-                {otherPartyName}
-              </Text>
-              <Text style={styles.docSub}>
-                {activeVideoAppointment.clinicName} • Token #{activeVideoAppointment.tokenNumber}
-              </Text>
-            </View>
+        {/* Top Bar Overlay */}
+        <View style={styles.topBar}>
+          <View style={styles.docDetails}>
+            <Text style={styles.docName}>
+              {otherPartyName}
+            </Text>
+            <Text style={styles.docSub}>
+              {activeVideoAppointment?.clinicName || 'Online Tele-OPD'} • Token #{activeVideoAppointment?.tokenNumber || '001'}
+            </Text>
+          </View>
 
             {/* LiveKit Cloud Status Pill */}
             <TouchableOpacity

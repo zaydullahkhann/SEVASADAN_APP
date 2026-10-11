@@ -20,6 +20,53 @@ interface Step6Props {
   onFinish: () => void;
 }
 
+const formatAppDate = (dateStr?: string): string => {
+  if (!dateStr) return '';
+  const trimmed = dateStr.trim();
+  const lower = trimmed.toLowerCase();
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+
+  if (lower === 'today' || lower === 'now') {
+    const today = new Date();
+    return `${today.getDate()} ${months[today.getMonth()]} ${today.getFullYear()}`;
+  }
+
+  if (lower === 'tomorrow') {
+    const tom = new Date();
+    tom.setDate(tom.getDate() + 1);
+    return `${tom.getDate()} ${months[tom.getMonth()]} ${tom.getFullYear()}`;
+  }
+
+  const ymdMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (ymdMatch) {
+    const year = ymdMatch[1];
+    const monthIdx = parseInt(ymdMatch[2], 10) - 1;
+    const day = parseInt(ymdMatch[3], 10);
+    if (monthIdx >= 0 && monthIdx < 12) {
+      return `${day} ${months[monthIdx]} ${year}`;
+    }
+  }
+
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const monthIdx = parseInt(dmyMatch[2], 10) - 1;
+    const year = dmyMatch[3];
+    if (monthIdx >= 0 && monthIdx < 12) {
+      return `${day} ${months[monthIdx]} ${year}`;
+    }
+  }
+
+  try {
+    const d = new Date(trimmed);
+    if (!isNaN(d.getTime())) {
+      return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+    }
+  } catch {}
+
+  return dateStr;
+};
+
 export const Step6ConfirmationToken: React.FC<Step6Props> = ({
   appointment,
   onJoinVideo,
@@ -29,14 +76,14 @@ export const Step6ConfirmationToken: React.FC<Step6Props> = ({
 
   const handleShare = () => {
     Share.share({
-      message: `SEVASADAN Super Specialty OPD Token Pass\nToken: ${appointment.tokenNumber}\nDoctor: ${appointment.doctorName}\nClinic: ${appointment.clinicName}\nDate/Time: ${appointment.date} at ${appointment.timeSlot}\nPatient: ${appointment.patientName}`,
+      message: `SEVASADAN Super Specialty OPD Token Pass\nToken: ${appointment.tokenNumber}\nDoctor: ${appointment.doctorName}\nClinic: ${appointment.clinicName}\nDate/Time: ${formatAppDate(appointment.date)} at ${appointment.timeSlot}\nPatient: ${appointment.patientName}`,
     }).catch(() => {});
   };
 
   const handleAddToCalendar = () => {
     Alert.alert(
       'Calendar Reminder Saved',
-      `Reminder set for ${appointment.date} at ${appointment.timeSlot} with 30-min advance alert.`
+      `Reminder set for ${formatAppDate(appointment.date)} at ${appointment.timeSlot} with 30-min advance alert.`
     );
   };
 
@@ -112,7 +159,7 @@ export const Step6ConfirmationToken: React.FC<Step6Props> = ({
             <View style={styles.passCol}>
               <Text style={styles.colLabel}>APPOINTMENT SLOT</Text>
               <Text style={styles.colVal}>
-                {appointment.date} • {appointment.timeSlot}
+                {formatAppDate(appointment.date)} • {appointment.timeSlot}
               </Text>
             </View>
             <View style={styles.passColRight}>

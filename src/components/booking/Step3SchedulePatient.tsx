@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -12,9 +12,16 @@ import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { PatientType } from '../../types';
 import { TIME_SLOTS } from '../../data/specialties';
-import { REGISTERED_PATIENTS } from '../../data/mockData';
+import { useApp } from '../../context/AppContext';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+const WEEK_DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 interface Step3Props {
   selectedDate: string;
@@ -37,71 +44,169 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
   patientGender,
   onUpdate,
 }) => {
-  const dates = [
-    { label: 'Today', value: 'Today', sub: 'Instant Token' },
-    { label: 'Tomorrow', value: 'Tomorrow', sub: 'Advance Booking' },
-    { label: 'Upcoming', value: '08 Sep 2026', sub: 'Weekend Slot' },
-  ];
+  const { appointments } = useApp();
+  const [calendarMonth, setCalendarMonth] = useState<Date>(new Date());
 
-  // Auto-fill existing patient helper
-  const handlePhoneChange = (text: string) => {
-    onUpdate('patientPhone', text);
-    const clean = text.replace(/[^0-9]/g, '');
-    const found = REGISTERED_PATIENTS.find((p) => p.phone === clean);
-    if (found) {
-      onUpdate('patientName', found.name);
-      onUpdate('patientAge', found.age);
-      onUpdate('patientGender', found.gender);
-      onUpdate('patientType', 'EXISTING');
+  const currentYear = calendarMonth.getFullYear();
+  const currentMonth = calendarMonth.getMonth();
+
+  const firstDayOfWeek = new Date(currentYear, currentMonth, 1).getDay();
+  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+
+  const todayDate = new Date();
+  todayDate.setHours(0, 0, 0, 0);
+
+  const canGoPrevMonth =
+    currentYear > todayDate.getFullYear() ||
+    (currentYear === todayDate.getFullYear() && currentMonth > todayDate.getMonth());
+
+  const handlePrevMonth = () => {
+    if (canGoPrevMonth) {
+      setCalendarMonth(new Date(currentYear, currentMonth - 1, 1));
     }
   };
 
-  const handleSelectQuickPatient = (p: (typeof REGISTERED_PATIENTS)[0]) => {
-    onUpdate('patientPhone', p.phone);
-    onUpdate('patientName', p.name);
-    onUpdate('patientAge', p.age);
-    onUpdate('patientGender', p.gender);
-    onUpdate('patientType', 'EXISTING');
+  const handleNextMonth = () => {
+    setCalendarMonth(new Date(currentYear, currentMonth + 1, 1));
+  };
+
+  const padZero = (n: number) => String(n).padStart(2, '0');
+
+  const getIsoString = (d: string) => {
+    if (!d || d === 'Today') return new Date().toISOString().split('T')[0];
+    if (d === 'Tomorrow') {
+      const t = new Date();
+      t.setDate(t.getDate() + 1);
+      return t.toISOString().split('T')[0];
+    }
+    return d.split('T')[0];
+  };
+
+  const selectedIso = getIsoString(selectedDate);
+
+  const bookedSlots = appointments
+    .filter(
+      (a) =>
+        (a.date === selectedDate || (selectedDate === 'Today' && a.date?.includes('today')) || a.date?.includes(selectedIso)) &&
+        (a.status === 'CONFIRMED' || a.status === 'IN_PROGRESS')
+    )
+    .map((a) => a.timeSlot);
+
+  const availableSlots = TIME_SLOTS.filter((s) => !bookedSlots.includes(s));
+
+  const handlePhoneChange = (text: string) => {
+    onUpdate('patientPhone', text);
   };
 
   return (
     <View style={styles.container}>
-      {/* 1. Date Selection */}
+      {/* 1. Date Selection Calendar */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>1. Consultation Date</Text>
-        <View style={styles.dateRow}>
-          {dates.map((d) => {
-            const isSelected = selectedDate === d.value;
-            return (
+        <View style={styles.calendarContainer}>
+          {/* Month Navigation Header */}
+          <View style={styles.calendarHeaderRow}>
+            <Text style={styles.calendarMonthText}>
+              {MONTH_NAMES[currentMonth]} {currentYear}
+            </Text>
+            <View style={styles.calendarNavRow}>
               <TouchableOpacity
-                key={d.value}
+                onPress={handlePrevMonth}
+                disabled={!canGoPrevMonth}
+                style={[styles.calendarNavBtn, !canGoPrevMonth && styles.calendarNavBtnDisabled]}
                 activeOpacity={0.7}
-                onPress={() => onUpdate('date', d.value)}
-                style={[styles.dateCard, isSelected && styles.dateCardSelected]}
               >
-                <Text
+                <Icon
+                  name="chevron-left"
+                  size={14}
+                  color={canGoPrevMonth ? colors.text : '#CBD5E1'}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleNextMonth}
+                style={styles.calendarNavBtn}
+                activeOpacity={0.7}
+              >
+                <Icon name="chevron-right" size={14} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Weekday Names Header */}
+          <View style={styles.calendarWeekRow}>
+            {WEEK_DAYS.map((wd) => (
+              <Text key={wd} style={styles.calendarWeekText}>
+                {wd}
+              </Text>
+            ))}
+          </View>
+
+          {/* Calendar Days Grid */}
+          <View style={styles.calendarDaysGrid}>
+            {Array.from({ length: firstDayOfWeek }).map((_, i) => (
+              <View key={`empty-${i}`} style={styles.calendarDayCell} />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
+              const dayNum = i + 1;
+              const cellDate = new Date(currentYear, currentMonth, dayNum);
+              cellDate.setHours(0, 0, 0, 0);
+
+              const isPast = cellDate < todayDate;
+              const isToday = cellDate.getTime() === todayDate.getTime();
+              const cellIsoString = `${currentYear}-${padZero(currentMonth + 1)}-${padZero(dayNum)}`;
+              const isSelected = selectedIso === cellIsoString;
+
+              return (
+                <TouchableOpacity
+                  key={`day-${dayNum}`}
+                  disabled={isPast}
+                  onPress={() => onUpdate('date', cellIsoString)}
+                  activeOpacity={0.7}
                   style={[
-                    styles.dateLabel,
-                    isSelected && styles.dateLabelSelected,
+                    styles.calendarDayCell,
+                    isSelected && styles.calendarDayCellSelected,
+                    isToday && !isSelected && styles.calendarDayCellToday,
                   ]}
                 >
-                  {d.label}
-                </Text>
-                <Text
-                  style={[styles.dateSub, isSelected && styles.dateSubSelected]}
-                >
-                  {d.sub}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                  <Text
+                    style={[
+                      styles.calendarDayText,
+                      isPast && styles.calendarDayTextPast,
+                      isToday && !isSelected && styles.calendarDayTextToday,
+                      isSelected && styles.calendarDayTextSelected,
+                    ]}
+                  >
+                    {dayNum}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Selected Date Indicator Strip */}
+          <View style={styles.calendarSelectedStrip}>
+            <Icon name="calendar" size={13} color="#0D9488" />
+            <Text style={styles.calendarSelectedText}>
+              Selected:{' '}
+              <Text style={{ fontWeight: '800', color: '#0F172A' }}>
+                {new Date(selectedIso).toLocaleDateString('en-US', {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                })}
+              </Text>
+            </Text>
+          </View>
         </View>
       </View>
 
       {/* 2. Time Slot Selection */}
       <View style={styles.section}>
         <View style={styles.timeHeader}>
-          <Text style={styles.sectionTitle}>2. Preferred OPD Time Slot</Text>
+          <Text style={styles.sectionTitle}>
+            2. Available Time Slots ({availableSlots.length} Available)
+          </Text>
           <Text style={styles.slotHint}>
             Selected: <Text style={styles.slotBold}>{selectedTimeSlot}</Text>
           </Text>
@@ -111,19 +216,26 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.slotsScroll}
         >
-          {TIME_SLOTS.slice(0, 10).map((slot) => {
+          {TIME_SLOTS.map((slot) => {
             const isSelected = selectedTimeSlot === slot;
+            const isBooked = bookedSlots.includes(slot);
             return (
               <TouchableOpacity
                 key={slot}
                 activeOpacity={0.7}
+                disabled={isBooked}
                 onPress={() => onUpdate('timeSlot', slot)}
-                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
+                style={[
+                  styles.slotChip,
+                  isSelected && styles.slotChipSelected,
+                  isBooked && { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', opacity: 0.5 },
+                ]}
               >
                 <Text
                   style={[
                     styles.slotText,
                     isSelected && styles.slotTextSelected,
+                    isBooked && { color: '#94A3B8', textDecorationLine: 'line-through' },
                   ]}
                 >
                   {slot}
@@ -134,7 +246,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
         </ScrollView>
       </View>
 
-      {/* 3. Patient Details & Auto-Fill (Journey 3) */}
+      {/* 3. Patient Details */}
       <View style={styles.section}>
         <View style={styles.patientTypeRow}>
           <Text style={styles.sectionTitle}>3. Patient Information</Text>
@@ -192,35 +304,6 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
           </View>
         </View>
 
-        {/* Quick auto-fill suggestions for Existing Patient (Journey 3 simulation) */}
-        <View style={styles.quickFillBox}>
-          <Text style={styles.quickFillLabel}>
-            Quick Auto-Fill Existing Patient:
-          </Text>
-          <View style={styles.quickPatientChips}>
-            {REGISTERED_PATIENTS.map((p) => (
-              <TouchableOpacity
-                key={p.phone}
-                activeOpacity={0.7}
-                onPress={() => handleSelectQuickPatient(p)}
-                style={[
-                  styles.quickPatientChip,
-                  patientPhone === p.phone && styles.quickPatientChipActive,
-                ]}
-              >
-                <Icon name="user" size={10} color={colors.primary} />
-                <Text style={styles.quickPatientName}>{p.name}</Text>
-                <Badge
-                  label={p.phone.slice(-4)}
-                  variant="outline"
-                  size="sm"
-                  style={styles.noBorderBadge}
-                />
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
         {/* Input Fields */}
         <View style={styles.inputGrid}>
           {/* Mobile Phone */}
@@ -235,7 +318,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
                 keyboardType="phone-pad"
                 maxLength={10}
                 style={styles.textInput}
-                placeholderTextColor={colors.textLight}
+                placeholderTextColor="#64748B"
               />
             </View>
           </View>
@@ -248,7 +331,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
               onChangeText={(text) => onUpdate('patientName', text)}
               placeholder="e.g. Aarav Sharma"
               style={styles.simpleInput}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor="#64748B"
             />
           </View>
 
@@ -263,7 +346,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
                 keyboardType="numeric"
                 maxLength={3}
                 style={styles.simpleInput}
-                placeholderTextColor={colors.textLight}
+                placeholderTextColor="#64748B"
               />
             </View>
 
@@ -534,5 +617,115 @@ const styles = StyleSheet.create({
   genderTextSelected: {
     color: colors.primary,
     fontWeight: typography.weights.bold,
+  },
+
+  // Interactive Calendar Styles
+  calendarContainer: {
+    backgroundColor: colors.white,
+    borderRadius: 14,
+    borderWidth: 1.2,
+    borderColor: '#E2E8F0',
+    padding: 14,
+    marginBottom: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  calendarHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  calendarMonthText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  calendarNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  calendarNavBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarNavBtnDisabled: {
+    opacity: 0.4,
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    paddingBottom: 6,
+  },
+  calendarWeekText: {
+    width: '14%',
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  calendarDaysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarDayCell: {
+    width: '14.28%',
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 2,
+  },
+  calendarDayCellSelected: {
+    backgroundColor: '#0D9488',
+    borderRadius: 18,
+  },
+  calendarDayCellToday: {
+    borderWidth: 1.5,
+    borderColor: '#0D9488',
+    borderRadius: 18,
+  },
+  calendarDayText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  calendarDayTextPast: {
+    color: '#CBD5E1',
+    fontWeight: '400',
+  },
+  calendarDayTextToday: {
+    color: '#0D9488',
+    fontWeight: '800',
+  },
+  calendarDayTextSelected: {
+    color: colors.white,
+    fontWeight: '800',
+  },
+  calendarSelectedStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 10,
+  },
+  calendarSelectedText: {
+    fontSize: 12,
+    color: '#059669',
   },
 });

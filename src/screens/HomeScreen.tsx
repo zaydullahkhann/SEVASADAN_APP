@@ -8,13 +8,13 @@ import {
   Linking,
   Alert,
   Modal,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useApp } from '../context/AppContext';
-import { DOCTORS } from '../data/doctors';
-import { CLINICS } from '../data/clinics';
 import { SPECIALTIES } from '../data/specialties';
 import { Icon, IconName } from '../components/common/Icon';
 import { DoctorAvatar } from '../components/common/DoctorAvatar';
@@ -24,50 +24,51 @@ import { Badge } from '../components/common/Badge';
 
 export const HomeScreen: React.FC = () => {
   const {
+    doctors,
+    adminBranches,
     selectedBranchId,
     openBookingModal,
     queueStatuses,
     setActiveTab,
     appointments,
     openVideoCall,
+    isRefreshing,
+    isSyncing,
+    isLoading,
+    refreshAll,
   } = useApp();
 
-  const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all');
-  const [profileModalDoctor, setProfileModalDoctor] = useState<(typeof DOCTORS)[0] | null>(null);
-  const [viewPassApt, setViewPassApt] = useState<(typeof appointments)[0] | null>(null);
+  const availableDoctors = doctors;
+  const availableClinics = adminBranches;
 
-  // Active appointment for user if exists
-  const activeUserAppointment = appointments.find(
-    (a) => a.status === 'CONFIRMED' || a.status === 'IN_PROGRESS'
-  );
+  const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all');
+  const [profileModalDoctor, setProfileModalDoctor] = useState<(typeof availableDoctors)[0] | null>(null);
 
   // Filter clinics
   const activeClinic =
     selectedBranchId !== 'all'
-      ? CLINICS.find((c) => c.id === selectedBranchId)
+      ? availableClinics.find((c) => c.id === selectedBranchId)
       : null;
 
   const currentQueue = activeClinic
     ? queueStatuses[activeClinic.id]
-    : queueStatuses.sarangpur;
+    : (queueStatuses.sarangpur || Object.values(queueStatuses)[0]);
 
-  const patientsAhead = activeUserAppointment
-    ? Math.max(0, activeUserAppointment.tokenIndex - (currentQueue?.currentServingIndex || 15))
-    : 0;
+  const patientsAhead = 0;
 
   // Filter doctors
-  const filteredDoctors = DOCTORS.filter((doc) => {
+  const filteredDoctors = availableDoctors.filter((doc) => {
     const matchesBranch =
-      selectedBranchId === 'all' || doc.clinicsCovered.includes(selectedBranchId);
+      selectedBranchId === 'all' || (doc.clinicsCovered && doc.clinicsCovered.includes(selectedBranchId));
     let matchesSpecialty = true;
     if (selectedSpecialty === 'pediatric') {
-      matchesSpecialty = doc.id === 'doc-ankur';
+      matchesSpecialty = doc.id === 'doc-ankur' || doc.specialization.toLowerCase().includes('pediatric');
     } else if (selectedSpecialty === 'general_medicine') {
-      matchesSpecialty = doc.id === 'doc-rajesh';
+      matchesSpecialty = doc.id === 'doc-rajesh' || doc.specialization.toLowerCase().includes('medicine') || doc.specialization.toLowerCase().includes('general');
     } else if (selectedSpecialty === 'gynaecology') {
-      matchesSpecialty = doc.id === 'doc-anjali';
+      matchesSpecialty = doc.id === 'doc-anjali' || doc.specialization.toLowerCase().includes('gynaec');
     } else if (selectedSpecialty === 'orthopedics') {
-      matchesSpecialty = doc.id === 'doc-vikram';
+      matchesSpecialty = doc.id === 'doc-vikram' || doc.specialization.toLowerCase().includes('ortho');
     }
     return matchesBranch && matchesSpecialty;
   });
@@ -89,7 +90,7 @@ export const HomeScreen: React.FC = () => {
     ]);
   };
 
-  const handleDirectionsClinic = (clinic: (typeof CLINICS)[0]) => {
+  const handleDirectionsClinic = (clinic: (typeof availableClinics)[0]) => {
     const query = `${clinic.name}, ${clinic.city}, Madhya Pradesh`;
     const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
       query
@@ -119,6 +120,14 @@ export const HomeScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* 1. Welcoming Hero Banner */}
       <View style={styles.heroBanner}>
@@ -136,81 +145,7 @@ export const HomeScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* 2. Prominent Active Token Tracker (If customer has an active booking) */}
-      {activeUserAppointment && (
-        <View style={styles.activeTokenCard}>
-          <View style={styles.activeTokenHeader}>
-            <View style={styles.activeTokenHeaderLeft}>
-              <View style={styles.pulsingDot}>
-                <View style={styles.pulsingDotInner} />
-              </View>
-              <Text style={styles.activeTokenHeaderTitle}>Your Live OPD Token</Text>
-            </View>
-            <Badge
-              label={
-                activeUserAppointment.consultationMode === 'ONLINE_VIDEO'
-                  ? 'Video Call'
-                  : 'Hospital OPD'
-              }
-              variant={activeUserAppointment.consultationMode === 'ONLINE_VIDEO' ? 'accent' : 'primary'}
-              size="sm"
-            />
-          </View>
-
-          <View style={styles.activeTokenBody}>
-            <View style={styles.tokenNumberBox}>
-              <Text style={styles.tokenNumberLabel}>TOKEN</Text>
-              <Text style={styles.tokenNumberValue}>{activeUserAppointment.tokenNumber}</Text>
-            </View>
-
-            <View style={styles.activeTokenDetails}>
-              <Text style={styles.activeTokenDoctor}>{activeUserAppointment.doctorName}</Text>
-              <Text style={styles.activeTokenClinic}>
-                {activeUserAppointment.clinicName} • {activeUserAppointment.date} ({activeUserAppointment.timeSlot})
-              </Text>
-              <View style={styles.queueStatusRow}>
-                <Icon name="check-circle" size={12} color="#16A34A" />
-                <Text style={styles.queueStatusText}>
-                  Confirmed Booking • Patient: {activeUserAppointment.patientName}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.activeTokenActions}>
-            <TouchableOpacity
-              style={styles.passActionBtn}
-              onPress={() => setViewPassApt(activeUserAppointment)}
-              activeOpacity={0.8}
-            >
-              <Icon name="receipt" size={14} color={colors.primary} />
-              <Text style={styles.passActionBtnText}>View Token Pass</Text>
-            </TouchableOpacity>
-
-            {activeUserAppointment.consultationMode === 'ONLINE_VIDEO' ? (
-              <TouchableOpacity
-                style={[styles.passActionBtn, styles.passActionBtnPrimary]}
-                onPress={() => openVideoCall(activeUserAppointment)}
-                activeOpacity={0.8}
-              >
-                <Icon name="video" size={14} color={colors.white} />
-                <Text style={[styles.passActionBtnText, { color: colors.white }]}>Join Video Call</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[styles.passActionBtn, styles.passActionBtnSecondary]}
-                onPress={() => setActiveTab('appointments')}
-                activeOpacity={0.8}
-              >
-                <Icon name="token" size={14} color={colors.secondaryDark} />
-                <Text style={[styles.passActionBtnText, { color: colors.secondaryDark }]}>View My Visits</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-      )}
-
-      {/* 3. Primary Consultation Action Cards (Simplified 2-Card Layout) */}
+      {/* 2. Primary Consultation Action Cards (Simplified 2-Card Layout) */}
       <View style={styles.actionGrid}>
         {/* In-Clinic Visit */}
         <TouchableOpacity
@@ -296,7 +231,19 @@ export const HomeScreen: React.FC = () => {
       </ScrollView>
 
       {/* 5. Doctor List Cards */}
-      {filteredDoctors.map((doc) => {
+      {(isSyncing || isLoading) && filteredDoctors.length === 0 ? (
+        <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 36 }}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={{ marginTop: 12, fontSize: 13, fontWeight: '700', color: colors.text }}>Loading Available Doctors...</Text>
+          <Text style={{ marginTop: 4, fontSize: 11, color: colors.textMuted }}>Fetching specialist doctors & OPD roster</Text>
+        </View>
+      ) : filteredDoctors.length === 0 ? (
+        <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 36 }}>
+          <Icon name="stethoscope" size={32} color={colors.textLight} />
+          <Text style={{ marginTop: 12, fontSize: 13, fontWeight: '700', color: colors.text }}>No Doctors Found</Text>
+        </View>
+      ) : (
+        filteredDoctors.map((doc) => {
         const isFemale = doc.id === 'doc-anjali';
         return (
           <CompactCard key={doc.id} style={styles.doctorCard}>
@@ -352,66 +299,16 @@ export const HomeScreen: React.FC = () => {
             </View>
           </CompactCard>
         );
-      })}
+      }))}
 
-      {/* 6. Care Services Quick Access Banner (Pharmacy, Diagnostics, Lab) */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Hospital Care Services</Text>
-        <TouchableOpacity
-          onPress={() => setActiveTab('care_services')}
-          activeOpacity={0.75}
-        >
-          <Text style={styles.sectionActionLink}>Explore All ›</Text>
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity
-        activeOpacity={0.88}
-        onPress={() => setActiveTab('care_services')}
-        style={styles.carePromoCard}
-      >
-        <View style={styles.carePromoHeader}>
-          <View style={styles.carePromoBadge}>
-            <Icon name="sparkles" size={13} color="#D97706" />
-            <Text style={styles.carePromoBadgeText}>Hospital Facilities</Text>
-          </View>
-          <Badge label="NABL & ISO Certified" variant="success" size="sm" />
-        </View>
-
-        <Text style={styles.carePromoTitle}>Pathology Lab, Diagnostics & Pharmacy</Text>
-        <Text style={styles.carePromoSub}>
-          Book home blood sample collection, digital X-Ray & ECG, or order genuine medications with doorstep delivery.
-        </Text>
-
-        <View style={styles.careTagsRow}>
-          <View style={styles.careTagItem}>
-            <Icon name="activity" size={12} color="#059669" />
-            <Text style={styles.careTagText}>Pathology Lab</Text>
-          </View>
-          <View style={styles.careTagItem}>
-            <Icon name="stethoscope" size={12} color={colors.primary} />
-            <Text style={styles.careTagText}>Diagnostics & ECG</Text>
-          </View>
-          <View style={styles.careTagItem}>
-            <Icon name="pill" size={12} color="#D97706" />
-            <Text style={styles.careTagText}>Hospital Pharmacy</Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-
-      {/* 7. Hospital Branches & OPD Centers Section */}
+      {/* 6. Hospital Branches Section */}
       <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-        <View>
-          <Text style={styles.sectionTitle}>Hospital Branches & OPD Centers</Text>
-          <Text style={styles.sectionSubtitle}>
-            4 equipped healthcare centers in Rajgarh District, MP
-          </Text>
-        </View>
+        <Text style={styles.sectionTitle}>Hospital Branches</Text>
         <TouchableOpacity
           onPress={() => setActiveTab('clinics')}
           activeOpacity={0.75}
         >
-          <Text style={styles.sectionActionLink}>View All (4) ›</Text>
+          <Text style={styles.sectionActionLink}>View All ›</Text>
         </TouchableOpacity>
       </View>
 
@@ -420,43 +317,39 @@ export const HomeScreen: React.FC = () => {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.branchesCarousel}
       >
-        {CLINICS.map((clinic) => {
-          const queue = queueStatuses[clinic.id];
+        {availableClinics.map((clinic) => {
           return (
             <View key={clinic.id} style={styles.branchCardSlide}>
               <View style={styles.branchCardHeader}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.branchSlideName}>{clinic.name}</Text>
                   <Text style={styles.branchSlideCity}>
-                    {clinic.city}, Madhya Pradesh
+                    {clinic.city}
                   </Text>
                 </View>
-                <View style={styles.branchRatingBadge}>
-                  <Icon name="star" size={11} color={colors.warning} />
-                  <Text style={styles.branchRatingText}>{clinic.rating}</Text>
-                </View>
+                {clinic.rating ? (
+                  <View style={styles.branchRatingBadge}>
+                    <Icon name="star" size={11} color={colors.warning} />
+                    <Text style={styles.branchRatingText}>{clinic.rating}</Text>
+                  </View>
+                ) : null}
               </View>
 
               <View style={styles.branchMetaRow}>
                 <Icon name="location" size={12} color={colors.primary} />
-                <Text style={styles.branchAddressText} numberOfLines={2}>
+                <Text style={styles.branchAddressText} numberOfLines={1}>
                   {clinic.address}
                 </Text>
               </View>
 
-              <View style={styles.branchMetaRow}>
-                <Icon name="clock" size={12} color={colors.secondaryDark} />
-                <Text style={styles.branchHoursText} numberOfLines={1}>
-                  {clinic.operatingHours}
-                </Text>
-              </View>
-
-              <View style={styles.branchQueuePill}>
-                <View style={styles.branchStatusDot} />
-                <Text style={styles.branchQueueStatusText}>
-                  OPD Open • {queue?.totalIssuedToday || 12}+ Bookings Today
-                </Text>
-              </View>
+              {clinic.operatingHours ? (
+                <View style={styles.branchMetaRow}>
+                  <Icon name="clock" size={12} color={colors.secondaryDark} />
+                  <Text style={styles.branchHoursText} numberOfLines={1}>
+                    {clinic.operatingHours}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={styles.branchActionRow}>
                 <TouchableOpacity
@@ -489,7 +382,7 @@ export const HomeScreen: React.FC = () => {
                 >
                   <Icon name="token" size={12} color={colors.white} />
                   <Text style={[styles.branchSmallBtnText, { color: colors.white }]}>
-                    Book Token
+                    Book
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -612,121 +505,6 @@ export const HomeScreen: React.FC = () => {
         </Modal>
       )}
 
-      {/* 8. Digital OPD Token Pass Modal */}
-      {viewPassApt && (
-        <Modal
-          visible={!!viewPassApt}
-          animationType="slide"
-          transparent
-          onRequestClose={() => setViewPassApt(null)}
-        >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContainer}>
-              <View style={styles.modalHeader}>
-                <View style={styles.modalHeaderLeft}>
-                  <Icon name="receipt" size={18} color={colors.primary} />
-                  <Text style={styles.modalTitle}>OPD Token Pass</Text>
-                </View>
-                <TouchableOpacity
-                  onPress={() => setViewPassApt(null)}
-                  style={styles.modalCloseBtn}
-                >
-                  <Icon name="close" size={18} color={colors.textSecondary} />
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
-                {/* Hospital Header in Pass */}
-                <View style={styles.passHospitalBox}>
-                  <Text style={styles.passHospitalTitle}>SEVASADAN HOSPITAL NETWORK</Text>
-                  <Text style={styles.passHospitalSub}>
-                    {viewPassApt.clinicName} • Official OPD Pass
-                  </Text>
-                </View>
-
-                {/* Big Token Number Display */}
-                <View style={styles.passTokenDisplayBox}>
-                  <Text style={styles.passTokenLabel}>ASSIGNED TOKEN NUMBER</Text>
-                  <Text style={styles.passTokenBigText}>{viewPassApt.tokenNumber}</Text>
-                  <Badge
-                    label={viewPassApt.consultationMode === 'ONLINE_VIDEO' ? 'Online Video Call' : 'In-Clinic OPD Token'}
-                    variant={viewPassApt.consultationMode === 'ONLINE_VIDEO' ? 'accent' : 'primary'}
-                    size="sm"
-                  />
-                </View>
-
-                {/* Pass Details Table */}
-                <View style={styles.passTable}>
-                  <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Patient Name</Text>
-                    <Text style={styles.passTableVal}>{viewPassApt.patientName}</Text>
-                  </View>
-                  <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Consulting Doctor</Text>
-                    <Text style={styles.passTableVal}>{viewPassApt.doctorName}</Text>
-                  </View>
-                  <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Date & Slot</Text>
-                    <Text style={styles.passTableVal}>{viewPassApt.date} at {viewPassApt.timeSlot}</Text>
-                  </View>
-                  <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Payment Status</Text>
-                    <Text style={[styles.passTableVal, { color: '#16A34A', fontWeight: 'bold' }]}>
-                      PAID (₹{viewPassApt.feePaid})
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Reporting Instructions */}
-                <View style={styles.passInstructionBox}>
-                  <Icon name="info" size={15} color={colors.primary} />
-                  <Text style={styles.passInstructionText}>
-                    {viewPassApt.consultationMode === 'ONLINE_VIDEO'
-                      ? 'Please ensure good internet connection and click "Join Video Call" when notified.'
-                      : 'Please arrive at the hospital reception 15 minutes before your estimated time.'}
-                  </Text>
-                </View>
-              </ScrollView>
-
-              <View style={styles.modalFooter}>
-                <Button
-                  title="Share Pass"
-                  onPress={() => {
-                    Alert.alert('Pass Shared', 'OPD Token Pass details shared to SMS/WhatsApp.');
-                  }}
-                  variant="outline"
-                  size="md"
-                  icon="share"
-                  style={{ flex: 1 }}
-                />
-                {viewPassApt.consultationMode === 'ONLINE_VIDEO' ? (
-                  <Button
-                    title="Join Video Call"
-                    onPress={() => {
-                      const apt = viewPassApt;
-                      setViewPassApt(null);
-                      openVideoCall(apt);
-                    }}
-                    variant="accent"
-                    size="md"
-                    icon="video"
-                    style={{ flex: 1.2 }}
-                  />
-                ) : (
-                  <Button
-                    title="Done"
-                    onPress={() => setViewPassApt(null)}
-                    variant="primary"
-                    size="md"
-                    icon="check"
-                    style={{ flex: 1 }}
-                  />
-                )}
-              </View>
-            </View>
-          </View>
-        </Modal>
-      )}
     </ScrollView>
   );
 };

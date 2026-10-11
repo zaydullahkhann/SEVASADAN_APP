@@ -8,13 +8,13 @@ import {
   TextInput,
   Alert,
   Modal,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
-import { CLINICS } from '../../data/clinics';
-import { DOCTORS } from '../../data/doctors';
 import { Appointment } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
@@ -28,13 +28,21 @@ export const FrontDeskScreen: React.FC = () => {
     checkInPatient,
     advanceQueue,
     openWalkInModal,
+    adminBranches,
+    doctors,
+    isRefreshing,
+    isSyncing,
+    refreshAll,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'WAITING' | 'IN_PROGRESS' | 'COMPLETED'>('ALL');
   const [selectedAptDetails, setSelectedAptDetails] = useState<Appointment | null>(null);
 
-  const currentClinic = CLINICS.find((c) => c.id === activeDeskBranchId) || CLINICS[0];
+  const availableClinics = adminBranches;
+  const availableDoctors = doctors;
+
+  const currentClinic = availableClinics.find((c) => c.id === activeDeskBranchId) || availableClinics[0];
 
   const branchAppointments = appointments.filter(
     (a) => a.clinicId === activeDeskBranchId || !a.clinicId
@@ -43,7 +51,7 @@ export const FrontDeskScreen: React.FC = () => {
   const waitingList = branchAppointments.filter((a) => a.status === 'CONFIRMED');
   const inConsultList = branchAppointments.filter((a) => a.status === 'IN_PROGRESS');
   const completedList = branchAppointments.filter((a) => a.status === 'COMPLETED');
-  const activeDoctorsCount = DOCTORS.filter((d) => d.dutyStatus === 'AVAILABLE').length || 1;
+  const activeDoctorsCount = availableDoctors.filter((d) => d.dutyStatus === 'AVAILABLE').length || 1;
 
   const filteredList = branchAppointments.filter((a) => {
     const matchesSearch =
@@ -77,6 +85,14 @@ export const FrontDeskScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* 1. Purple Header Banner Matching Image 1 */}
       <View style={styles.topPurpleBanner}>
@@ -223,7 +239,15 @@ export const FrontDeskScreen: React.FC = () => {
         </View>
 
         {/* Table / Queue Rows */}
-        {filteredList.length === 0 ? (
+        {isSyncing && branchAppointments.length === 0 ? (
+          <View style={[styles.emptyStateContainer, { paddingVertical: 40 }]}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.emptyStateTitle, { marginTop: 14 }]}>Syncing Front Desk OPD Queue...</Text>
+            <Text style={styles.emptyStateSub}>
+              Loading live check-ins and tokens from hospital server...
+            </Text>
+          </View>
+        ) : filteredList.length === 0 ? (
           <View style={styles.emptyStateContainer}>
             <View style={styles.emptyIconCircle}>
               <Icon name="user" size={28} color="#94A3B8" />

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,63 +7,106 @@ import {
   TouchableOpacity,
   Alert,
   Linking,
+  Share,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useApp } from '../context/AppContext';
-import { REGISTERED_PATIENTS } from '../data/mockData';
 import { Icon } from '../components/common/Icon';
 import { DoctorAvatar } from '../components/common/DoctorAvatar';
 import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
+import { referralApi } from '../services/api';
 
 export const ProfileScreen: React.FC = () => {
   const {
+    authUser,
     activeRole,
     activeDoctorId,
     doctors,
     setDoctorDuty,
     activeDeskBranchId,
+    adminBranches,
     queueStatuses,
     deskRegisters,
     currentUserPhone,
-    setCurrentUserPhone,
     appointments,
     prescriptions,
     openWalkInModal,
     openBookingModal,
     logout,
+    isRefreshing,
+    refreshAll,
   } = useApp();
 
   const currentDoctor =
-    doctors.find((d) => d.id === activeDoctorId) || doctors[0];
-  const currentPatient =
-    REGISTERED_PATIENTS.find((p) => p.phone === currentUserPhone) ||
-    REGISTERED_PATIENTS[0];
+    doctors.find((d) => d.id === activeDoctorId) || doctors[0] || {
+      id: activeDoctorId || 'doc-1',
+      name: authUser?.name || 'Dr. Syed',
+      title: 'Specialist Consultant',
+      qualification: 'MBBS, MD',
+      specialization: 'General Specialist',
+      regNumber: 'MPMC-2026-9981',
+      bio: 'Consultant Specialist at Janseva Arogyam Healthcare Network.',
+      experienceYears: 10,
+      rating: 4.9,
+      totalReviews: 85,
+      consultationFeeClinic: 400,
+      consultationFeeOnline: 500,
+      clinicsCovered: ['sarangpur', 'rajgarh'],
+      awards: ['Specialist Board Certified'],
+      languages: ['Hindi', 'English'],
+      opdSchedule: 'Mon-Sat: 09:00 AM - 05:00 PM',
+      isHeadSurgeon: false,
+      dutyStatus: 'AVAILABLE' as const,
+      isActive: true,
+    };
 
-  const referralCode = `SEVA-${currentPatient.phone ? currentPatient.phone.slice(-4) : '7842'}`;
+  const [referralData, setReferralData] = useState<{
+    referralCode: string;
+    totalReferrals: number;
+    totalEarnings: number;
+    pendingRewards: number;
+  }>({
+    referralCode: `SEVA-PATIENT-${authUser?.phone ? authUser.phone.slice(-2) : '97'}`,
+    totalReferrals: 0,
+    totalEarnings: 0,
+    pendingRewards: 0,
+  });
+
+  useEffect(() => {
+    referralApi
+      .getDashboard()
+      .then((res) => {
+        if (res) {
+          setReferralData({
+            referralCode: res.referralCode || `SEVA-PATIENT-${authUser?.phone ? authUser.phone.slice(-2) : '97'}`,
+            totalReferrals: res.totalReferrals ?? 0,
+            totalEarnings: res.totalEarnings ?? 0,
+            pendingRewards: res.pendingRewards ?? 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [authUser]);
 
   const handleCopyReferralCode = () => {
     Alert.alert(
       'Referral Code Copied! 📋',
-      `Your code: ${referralCode}\n\nShare this code with friends & family to give them ₹100 discount on their 1st appointment or lab test.`
+      `Your code: ${referralData.referralCode}\n\nCopied to clipboard. Share with your friends & family!`
     );
   };
 
-  const handleShareWhatsApp = () => {
-    const message = `Namaste! Book doctor OPD tokens & pathology lab tests at Janseva Arogyam Hospital. Use my referral code *${referralCode}* to get ₹100 OFF on your first booking: https://jansevaarogyam.com/invite/${referralCode}`;
-    const url = `whatsapp://send?text=${encodeURIComponent(message)}`;
-    Linking.openURL(url).catch(() => {
-      Alert.alert('Share Referral', message);
-    });
-  };
-
-  const handleShareSMS = () => {
-    const message = `Book hospital doctor appointments and lab tests easily with SEVASADAN! Use code ${referralCode} for ₹100 OFF.`;
-    Linking.openURL(`sms:?body=${encodeURIComponent(message)}`).catch(() => {
-      Alert.alert('Share via SMS', message);
+  const handleCopyInviteLink = () => {
+    const inviteLink = `https://jansevaarogyam.com/invite/${referralData.referralCode}`;
+    Share.share({
+      message: `Join me on Janseva Arogyam! Use my referral code ${referralData.referralCode} to get instant discounts on doctor consultations & lab tests: ${inviteLink}`,
+    }).catch(() => {
+      Alert.alert('Invite Link Copied! 🔗', inviteLink);
     });
   };
 
@@ -102,6 +145,14 @@ export const ProfileScreen: React.FC = () => {
         style={styles.container}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refreshAll}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Doctor Main Profile Card */}
         <CompactCard style={styles.profileCard}>
@@ -195,29 +246,56 @@ export const ProfileScreen: React.FC = () => {
     );
   }
 
-  // 2. FRONT DESK PROFILE VIEW (SIMPLIFIED)
+  // 2. FRONT DESK PROFILE VIEW (DYNAMIC)
   if (activeRole === 'FRONT_DESK') {
+    const currentBranch =
+      adminBranches.find((b) => b.id === activeDeskBranchId) ||
+      adminBranches[0] || {
+        id: 'sarangpur',
+        name: 'Sarangpur Main Hospital',
+        shortName: 'Sarangpur Branch',
+      };
+    const currentBranchName = currentBranch.shortName || currentBranch.name || 'Sarangpur Main Desk';
+    const staffIdDisplay = authUser?.id
+      ? authUser.id.startsWith('staff-')
+        ? authUser.id.toUpperCase()
+        : `STF-${authUser.id.slice(-4).toUpperCase()}`
+      : 'FD-7041';
+
     return (
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refreshAll}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <CompactCard style={styles.profileCard}>
           <View style={styles.profileRow}>
             <View style={styles.deskAvatarCircle}>
-              <Icon name="desk" size={24} color={colors.primary} />
+              <Icon name="token" size={24} color={colors.primary} />
             </View>
             <View style={styles.profileDetails}>
               <View style={styles.nameRow}>
-                <Text style={styles.patientName}>Pooja Verma</Text>
+                <Text style={styles.patientName}>
+                  {authUser?.name || 'Ayan (Reception Desk)'}
+                </Text>
                 <Badge label="Front Desk" variant="accent" size="sm" />
               </View>
               <Text style={styles.docSpecialtyText}>
-                OPD Reception & Token Counter
+                {(authUser as any)?.roleTitle || 'OPD Reception & Token Counter'}
               </Text>
               <Text style={styles.docMetaText}>
-                Staff ID: FD-7041 • Sarangpur Main Desk
+                Staff ID: {staffIdDisplay} • {currentBranchName}
+              </Text>
+              <Text style={[styles.docMetaText, { color: colors.primary, marginTop: 2 }]}>
+                {authUser?.email || 'staff@jansevaarogyam.com'}
               </Text>
             </View>
           </View>
@@ -225,14 +303,14 @@ export const ProfileScreen: React.FC = () => {
           <View style={styles.statsBar}>
             <View style={styles.statItem}>
               <Text style={styles.statNumber}>
-                {deskQueue?.totalIssuedToday || 28}
+                {deskQueue?.totalIssuedToday ?? (appointments.length || 28)}
               </Text>
               <Text style={styles.statLabel}>Tokens Issued</Text>
             </View>
             <View style={styles.statSep} />
             <View style={styles.statItem}>
               <Text style={[styles.statNumber, { color: colors.secondaryDark }]}>
-                ₹{deskRegister?.cashCollected || 6400}
+                ₹{deskRegister?.cashCollected ?? 6400}
               </Text>
               <Text style={styles.statLabel}>Cash Collected</Text>
             </View>
@@ -257,7 +335,7 @@ export const ProfileScreen: React.FC = () => {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.detailLabel}>Reception Shift Hours</Text>
-                <Text style={styles.detailValue}>Morning Shift: 08:30 AM – 03:00 PM</Text>
+                <Text style={styles.detailValue}>General OPD Shift: 08:30 AM – 05:00 PM</Text>
               </View>
             </View>
 
@@ -266,10 +344,24 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="hospital" size={14} color="#059669" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Assigned Branch Counter</Text>
-                <Text style={styles.detailValue}>Sarangpur Main Branch • Counter 01</Text>
+                <Text style={styles.detailLabel}>Assigned Branch Center</Text>
+                <Text style={styles.detailValue}>
+                  {currentBranch.name || 'Sarangpur Main Branch'} • Counter 01
+                </Text>
               </View>
             </View>
+
+            {authUser?.phone ? (
+              <View style={styles.detailItemRow}>
+                <View style={styles.detailIconBox}>
+                  <Icon name="phone" size={14} color="#2563EB" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailLabel}>Registered Phone Number</Text>
+                  <Text style={styles.detailValue}>+91 {authUser.phone}</Text>
+                </View>
+              </View>
+            ) : null}
 
             <View style={[styles.detailItemRow, { borderBottomWidth: 0 }]}>
               <View style={styles.detailIconBox}>
@@ -277,7 +369,11 @@ export const ProfileScreen: React.FC = () => {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.detailLabel}>Portal Access Role</Text>
-                <Text style={styles.detailValue}>Front Desk Cashier & Token Manager</Text>
+                <Text style={styles.detailValue}>
+                  {activeRole === 'FRONT_DESK'
+                    ? 'Front Desk Staff Operator & Cashier'
+                    : 'OPD Reception & Token Manager'}
+                </Text>
               </View>
             </View>
           </View>
@@ -297,7 +393,7 @@ export const ProfileScreen: React.FC = () => {
 
         <View style={styles.versionFooter}>
           <Text style={styles.versionText}>
-            SEVASADAN Front Desk Portal • Staff Reception
+            JANSEVA AROGYAM Front Desk Portal • {authUser?.name || 'Staff Reception'}
           </Text>
         </View>
       </ScrollView>
@@ -311,6 +407,14 @@ export const ProfileScreen: React.FC = () => {
         style={styles.container}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refreshAll}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <CompactCard style={styles.profileCard}>
           <View style={styles.profileRow}>
@@ -319,14 +423,17 @@ export const ProfileScreen: React.FC = () => {
             </View>
             <View style={styles.profileDetails}>
               <View style={styles.nameRow}>
-                <Text style={styles.patientName}>Hospital Administration</Text>
+                <Text style={styles.patientName}>{authUser?.name || 'Hospital Administration'}</Text>
                 <Badge label="Super Admin" variant="primary" size="sm" />
               </View>
               <Text style={styles.docSpecialtyText}>
                 Executive Medical Network Controller
               </Text>
               <Text style={styles.docMetaText}>
-                SEVASADAN Health Network • All 4 Branches Active
+                JANSEVA AROGYAM Network • {adminBranches.length || 4} Branches Active
+              </Text>
+              <Text style={[styles.docMetaText, { color: colors.primary, marginTop: 2 }]}>
+                {authUser?.email || 'jansevaarogyam@gmail.com'}
               </Text>
             </View>
           </View>
@@ -393,6 +500,14 @@ export const ProfileScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* Patient Profile Card */}
       <CompactCard style={styles.profileCard}>
@@ -402,13 +517,15 @@ export const ProfileScreen: React.FC = () => {
           </View>
           <View style={styles.profileDetails}>
             <View style={styles.nameRow}>
-              <Text style={styles.patientName}>{currentPatient.name}</Text>
+              <Text style={styles.patientName}>{authUser?.name || 'Patient'}</Text>
               <Badge label="UHID Active" variant="success" size="sm" />
             </View>
-            <Text style={styles.patientPhone}>+91 {currentPatient.phone}</Text>
-            <Text style={styles.patientMeta}>
-              {currentPatient.age} Yrs • {currentPatient.gender} • {currentPatient.city}, MP
-            </Text>
+            {authUser?.phone ? (
+              <Text style={styles.patientPhone}>+91 {authUser.phone}</Text>
+            ) : null}
+            {authUser?.email ? (
+              <Text style={styles.patientMeta}>{authUser.email}</Text>
+            ) : null}
           </View>
         </View>
 
@@ -430,168 +547,109 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </CompactCard>
 
-      {/* Refer & Earn Feature Card */}
-      <View style={styles.sectionHeader}>
-        <View style={styles.referralHeaderRow}>
-          <Text style={styles.sectionTitle}>Refer & Earn Rewards</Text>
-          <Badge label="₹150 Per Referral" variant="accent" size="sm" />
-        </View>
-        <Text style={styles.sectionSub}>
-          Invite friends & family. They get ₹100 OFF and you earn ₹150 in health credits!
-        </Text>
-      </View>
-
-      <CompactCard style={styles.referralCard}>
-        {/* Top Referral Banner */}
-        <View style={styles.referralTopBox}>
-          <View style={styles.referralIconBox}>
-            <Icon name="sparkles" size={18} color="#D97706" />
+      {/* Refer & Earn Feature Section */}
+      <View style={styles.refMainCard}>
+        {/* Top Header Row */}
+        <View style={styles.refCardHeaderRow}>
+          <View style={styles.refGiftIconWrap}>
+            <Icon name="gift" size={20} color="#0D9488" />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.referralCardTitle}>Share Sevasadan Health Benefits</Text>
-            <Text style={styles.referralCardSub}>
-              Earn credits for OPD tokens, medicines & laboratory checkups
-            </Text>
+          <View style={styles.refCardHeaderTextWrap}>
+            <Text style={styles.refCardTitle}>Your Referral Code</Text>
+            <Text style={styles.refCardSub}>Share code with patients, friends & family</Text>
           </View>
         </View>
 
-        {/* Unique Referral Code Box */}
-        <View style={styles.codeContainer}>
-          <View style={styles.codeTextCol}>
-            <Text style={styles.codeLabel}>YOUR REFERRAL CODE</Text>
-            <Text style={styles.codeValue}>{referralCode}</Text>
-          </View>
+        {/* Code Container */}
+        <View style={styles.refCodeBox}>
+          <Text style={styles.refCodeText}>{referralData.referralCode}</Text>
           <TouchableOpacity
-            activeOpacity={0.8}
+            style={styles.refCopyCodeBtn}
             onPress={handleCopyReferralCode}
-            style={styles.copyCodeBtn}
+            activeOpacity={0.8}
           >
-            <Icon name="receipt" size={13} color={colors.primary} />
-            <Text style={styles.copyCodeText}>COPY CODE</Text>
+            <Icon name="copy" size={13} color="#0F172A" />
+            <Text style={styles.refCopyCodeBtnText}>Copy Code</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Share Action Buttons */}
-        <View style={styles.shareActionsRow}>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handleShareWhatsApp}
-            style={styles.whatsappShareBtn}
-          >
-            <Icon name="message-circle" size={14} color={colors.white} />
-            <Text style={styles.whatsappShareText}>Share on WhatsApp</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={handleShareSMS}
-            style={styles.smsShareBtn}
-          >
-            <Icon name="share" size={13} color={colors.primary} />
-            <Text style={styles.smsShareText}>Share SMS</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Referral Earnings Stats */}
-        <View style={styles.referralStatsRow}>
-          <View style={styles.referralStatItem}>
-            <Text style={styles.referralStatNum}>3</Text>
-            <Text style={styles.referralStatLabel}>Friends Invited</Text>
-          </View>
-          <View style={styles.referralStatSep} />
-          <View style={styles.referralStatItem}>
-            <Text style={[styles.referralStatNum, { color: '#059669' }]}>₹450</Text>
-            <Text style={styles.referralStatLabel}>Total Earned</Text>
-          </View>
-          <View style={styles.referralStatSep} />
-          <View style={styles.referralStatItem}>
-            <Text style={[styles.referralStatNum, { color: colors.primary }]}>₹300</Text>
-            <Text style={styles.referralStatLabel}>Wallet Balance</Text>
-          </View>
-        </View>
-
-        {/* How It Works Steps */}
-        <View style={styles.howItWorksBox}>
-          <Text style={styles.howItWorksTitle}>How Refer & Earn Works:</Text>
-          <View style={styles.howStepRow}>
-            <View style={styles.stepBadge}>
-              <Text style={styles.stepBadgeText}>1</Text>
-            </View>
-            <Text style={styles.stepText}>
-              Share code <Text style={{ fontWeight: 'bold' }}>{referralCode}</Text> with your friends.
-            </Text>
-          </View>
-          <View style={styles.howStepRow}>
-            <View style={styles.stepBadge}>
-              <Text style={styles.stepBadgeText}>2</Text>
-            </View>
-            <Text style={styles.stepText}>
-              Friend books their 1st doctor OPD visit or lab test.
-            </Text>
-          </View>
-          <View style={styles.howStepRow}>
-            <View style={styles.stepBadge}>
-              <Text style={styles.stepBadgeText}>3</Text>
-            </View>
-            <Text style={styles.stepText}>
-              They get ₹100 OFF & you get ₹150 instant health wallet cash!
-            </Text>
-          </View>
-        </View>
-
-        {/* Redeem Credits Button */}
+        {/* Copy Invite Link Full Width Button */}
         <TouchableOpacity
+          style={styles.refInviteLinkBtn}
+          onPress={handleCopyInviteLink}
           activeOpacity={0.85}
-          onPress={() => openBookingModal()}
-          style={styles.redeemBtn}
         >
-          <Icon name="token" size={14} color={colors.white} />
-          <Text style={styles.redeemBtnText}>Redeem ₹300 Credit on Next Booking</Text>
+          <Icon name="share" size={14} color={colors.white} />
+          <Text style={styles.refInviteLinkBtnText}>Copy Invite Link</Text>
         </TouchableOpacity>
-      </CompactCard>
-
-      {/* Switch Patient Profile (Testing Simulation) */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>
-          Switch Patient Profile
-        </Text>
-        <Text style={styles.sectionSub}>
-          Simulate returning registered patients with existing records
-        </Text>
       </View>
 
-      <View style={styles.patientSwitcherGrid}>
-        {REGISTERED_PATIENTS.map((p) => {
-          const isActive = currentUserPhone === p.phone;
-          return (
-            <TouchableOpacity
-              key={p.phone}
-              activeOpacity={0.7}
-              onPress={() => setCurrentUserPhone(p.phone)}
-              style={[
-                styles.switchCard,
-                isActive && styles.switchCardActive,
-              ]}
-            >
-              <View style={styles.switchTop}>
-                <Text
-                  style={[
-                    styles.switchName,
-                    isActive && styles.switchNameActive,
-                  ]}
-                >
-                  {p.name}
-                </Text>
-                {isActive && (
-                  <Badge label="Active" variant="primary" size="sm" />
-                )}
-              </View>
-              <Text style={styles.switchSub}>
-                +91 {p.phone} • {p.city}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+      {/* 2. Three Colored Stat Cards */}
+      <View style={styles.refStatsGrid}>
+        {/* Referrals Card */}
+        <View style={[styles.refStatCard, styles.refStatCardGreen]}>
+          <View style={[styles.refStatIconWrap, styles.refStatIconGreen]}>
+            <Icon name="users" size={16} color="#059669" />
+          </View>
+          <Text style={styles.refStatLabel}>REFERRALS</Text>
+          <Text style={styles.refStatVal}>{referralData.totalReferrals}</Text>
+        </View>
+
+        {/* Wallet Balance Card */}
+        <View style={[styles.refStatCard, styles.refStatCardYellow]}>
+          <View style={[styles.refStatIconWrap, styles.refStatIconYellow]}>
+            <Icon name="token" size={16} color="#D97706" />
+          </View>
+          <Text style={styles.refStatLabel}>WALLET BALANCE</Text>
+          <Text style={styles.refStatVal}>₹{referralData.totalEarnings}</Text>
+        </View>
+
+        {/* Active Coupons Card */}
+        <View style={[styles.refStatCard, styles.refStatCardBlue]}>
+          <View style={[styles.refStatIconWrap, styles.refStatIconBlue]}>
+            <Icon name="gift" size={16} color="#0284C7" />
+          </View>
+          <Text style={styles.refStatLabel}>ACTIVE COUPONS</Text>
+          <Text style={styles.refStatVal}>{referralData.pendingRewards}</Text>
+        </View>
+      </View>
+
+      {/* 3. "HOW IT WORKS" Section */}
+      <View style={styles.refHowItWorksCard}>
+        <Text style={styles.refHowTag}>HOW IT WORKS</Text>
+        <Text style={styles.refHowTitle}>3 Simple Steps to Earn Rewards</Text>
+        <Text style={styles.refHowSubtitle}>
+          Helping your loved ones access quality healthcare gets rewarded instantly.
+        </Text>
+
+        <View style={styles.refStepsList}>
+          {/* Step 01 */}
+          <View style={styles.refStepCard}>
+            <Text style={styles.refStepNum}>01</Text>
+            <Text style={styles.refStepTitle}>Share Your Code</Text>
+            <Text style={styles.refStepDesc}>
+              Send your unique referral code or invite link to friends & family.
+            </Text>
+          </View>
+
+          {/* Step 02 */}
+          <View style={styles.refStepCard}>
+            <Text style={styles.refStepNum}>02</Text>
+            <Text style={styles.refStepTitle}>Friend Books Consultation</Text>
+            <Text style={styles.refStepDesc}>
+              They book an OPD token or online video consultation at any branch.
+            </Text>
+          </View>
+
+          {/* Step 03 */}
+          <View style={styles.refStepCard}>
+            <Text style={styles.refStepNum}>03</Text>
+            <Text style={styles.refStepTitle}>Earn Cash & Discount Rewards</Text>
+            <Text style={styles.refStepDesc}>
+              Instant wallet cashback & care coupons credited directly to your profile.
+            </Text>
+          </View>
+        </View>
       </View>
 
       {/* Logout Action Button */}
@@ -906,206 +964,208 @@ const styles = StyleSheet.create({
   },
 
   // Refer & Earn Styles
-  referralHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  referralCard: {
+  refMainCard: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
     marginBottom: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    padding: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  referralTopBox: {
+  refCardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FFFBEB',
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#FEF3C7',
-    marginBottom: 10,
+    gap: 12,
+    marginBottom: 14,
   },
-  referralIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#FDE68A',
-    justifyContent: 'center',
+  refGiftIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#ECFDF5',
     alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
   },
-  referralCardTitle: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: '#92400E',
+  refCardHeaderTextWrap: {
+    flex: 1,
   },
-  referralCardSub: {
-    fontSize: typography.sizes.xxs,
-    color: '#B45309',
-    marginTop: 1,
+  refCardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
   },
-  codeContainer: {
+  refCardSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  refCodeBox: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#F8FAFC',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1.5,
+    borderRadius: 10,
+    borderWidth: 1.2,
     borderColor: '#E2E8F0',
-    borderStyle: 'dashed',
-    marginBottom: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
   },
-  codeTextCol: {
-    flex: 1,
-  },
-  codeLabel: {
-    fontSize: 9,
-    fontWeight: typography.weights.bold,
-    color: colors.textMuted,
+  refCodeText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
     letterSpacing: 0.5,
   },
-  codeValue: {
-    fontSize: typography.sizes.base,
-    fontWeight: typography.weights.extraBold,
-    color: colors.primary,
-    letterSpacing: 1,
-    marginTop: 1,
-  },
-  copyCodeBtn: {
+  refCopyCodeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primaryLight,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    gap: 4,
-  },
-  copyCodeText: {
-    fontSize: 10.5,
-    fontWeight: typography.weights.extraBold,
-    color: colors.primary,
-  },
-  shareActionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  whatsappShareBtn: {
-    flex: 1.2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#16A34A',
-    paddingVertical: 8,
-    borderRadius: 6,
-    gap: 6,
-  },
-  whatsappShareText: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.white,
-  },
-  smsShareBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 5,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.primary,
-    paddingVertical: 8,
-    borderRadius: 6,
-    gap: 6,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  smsShareText: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.primary,
+  refCopyCodeBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0F172A',
   },
-  referralStatsRow: {
+  refInviteLinkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 8,
-    paddingVertical: 8,
-    marginBottom: 10,
-  },
-  referralStatItem: {
-    alignItems: 'center',
-  },
-  referralStatNum: {
-    fontSize: typography.sizes.sm,
-    fontWeight: typography.weights.extraBold,
-    color: colors.text,
-  },
-  referralStatLabel: {
-    fontSize: 9,
-    color: colors.textMuted,
-    fontWeight: typography.weights.medium,
-    marginTop: 1,
-  },
-  referralStatSep: {
-    width: 1,
-    height: 18,
-    backgroundColor: '#CBD5E1',
-  },
-  howItWorksBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-  },
-  howItWorksTitle: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: colors.textSecondary,
-    marginBottom: 6,
-  },
-  howStepRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
+    backgroundColor: '#0D9488',
+    borderRadius: 10,
+    paddingVertical: 12,
+  },
+  refInviteLinkBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  refStatsGrid: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  refStatCard: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+  },
+  refStatCardGreen: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#DCFCE7',
+  },
+  refStatCardYellow: {
+    backgroundColor: '#FEFCE8',
+    borderColor: '#FEF08A',
+  },
+  refStatCardBlue: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#E0F2FE',
+  },
+  refStatIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  refStatIconGreen: {
+    backgroundColor: '#DCFCE7',
+  },
+  refStatIconYellow: {
+    backgroundColor: '#FEF08A',
+  },
+  refStatIconBlue: {
+    backgroundColor: '#E0F2FE',
+  },
+  refStatLabel: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  refStatVal: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  refHowItWorksCard: {
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 18,
+    marginBottom: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  refHowTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0284C7',
+    letterSpacing: 0.8,
+    textAlign: 'center',
     marginBottom: 4,
   },
-  stepBadge: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
+  refHowTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 4,
   },
-  stepBadgeText: {
-    fontSize: 9,
-    fontWeight: typography.weights.bold,
-    color: colors.white,
+  refHowSubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 17,
+    marginBottom: 16,
   },
-  stepText: {
-    fontSize: 10,
-    color: colors.textSecondary,
-    flex: 1,
+  refStepsList: {
+    gap: 10,
   },
-  redeemBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-    borderRadius: 6,
-    paddingVertical: 8,
-    gap: 6,
+  refStepCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    borderRadius: 12,
+    padding: 14,
   },
-  redeemBtnText: {
-    fontSize: typography.sizes.xs,
-    fontWeight: typography.weights.bold,
-    color: colors.white,
+  refStepNum: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#38BDF8',
+    marginBottom: 2,
+  },
+  refStepTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  refStepDesc: {
+    fontSize: 11.5,
+    color: '#64748B',
+    lineHeight: 16,
   },
 });

@@ -14,10 +14,10 @@ import { typography } from '../../theme/typography';
 import { Icon, IconName } from './Icon';
 import { HospitalLogo } from './HospitalLogo';
 import { useApp } from '../../context/AppContext';
-import { CLINICS } from '../../data/clinics';
 
 export const Header: React.FC = () => {
   const {
+    authUser,
     activeRole,
     activeDeskBranchId,
     setActiveDeskBranchId,
@@ -58,7 +58,12 @@ export const Header: React.FC = () => {
       case 'FRONT_DESK':
         return { label: 'Front Desk', icon: 'token', bg: '#FEF3C7', text: '#92400E' };
       case 'DOCTOR':
-        return { label: 'Dr. Ankur', icon: 'stethoscope', bg: '#D1FAE5', text: '#065F46' };
+        return {
+          label: authUser?.name ? `Dr. ${authUser.name.replace(/^Dr\.?\s*/i, '')}` : (currentDoctor?.name || 'Doctor'),
+          icon: 'stethoscope',
+          bg: '#D1FAE5',
+          text: '#065F46',
+        };
       case 'PATIENT':
       default:
         return null;
@@ -162,7 +167,7 @@ export const Header: React.FC = () => {
       </View>
 
       {/* Doctor Sub-bar */}
-      {activeRole === 'DOCTOR' && (
+      {activeRole === 'DOCTOR' && currentDoctor && (
         <View style={styles.doctorSubBar}>
           <View style={styles.dutyInfo}>
             <Text style={styles.dutyLabel}>Status:</Text>
@@ -170,19 +175,19 @@ export const Header: React.FC = () => {
               onPress={() =>
                 setDoctorDuty(
                   currentDoctor.id,
-                  currentDoctor.dutyStatus === 'AVAILABLE' ? 'IN_SURGERY' : 'AVAILABLE'
+                  (currentDoctor.dutyStatus || 'AVAILABLE') === 'AVAILABLE' ? 'IN_SURGERY' : 'AVAILABLE'
                 )
               }
               style={[
                 styles.dutyToggleBtn,
-                currentDoctor.dutyStatus === 'AVAILABLE'
+                (currentDoctor.dutyStatus || 'AVAILABLE') === 'AVAILABLE'
                   ? styles.dutyAvailable
                   : styles.dutySurgery,
               ]}
             >
               <View style={styles.dutyDot} />
               <Text style={styles.dutyBtnText}>
-                {currentDoctor.dutyStatus === 'AVAILABLE'
+                {(currentDoctor.dutyStatus || 'AVAILABLE') === 'AVAILABLE'
                   ? 'Active in OPD'
                   : 'In Surgery / OT'}
               </Text>

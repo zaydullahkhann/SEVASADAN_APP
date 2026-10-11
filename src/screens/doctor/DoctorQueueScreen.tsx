@@ -7,6 +7,8 @@ import {
   Alert,
   TouchableOpacity,
   TextInput,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -20,15 +22,18 @@ import { Appointment } from '../../types';
 
 export const DoctorQueueScreen: React.FC = () => {
   const {
+    activeRole,
     appointments,
     doctors,
     activeDoctorId,
     selectedBranchId,
-    callNextPatient,
     openPrescriptionModal,
     openVideoCall,
+    updateAppointmentStatus,
     completeConsultation,
     setActiveTab,
+    isSyncing,
+    refreshRoleData,
   } = useApp();
 
   const doctor = doctors.find((d) => d.id === activeDoctorId) || doctors[0];
@@ -36,17 +41,15 @@ export const DoctorQueueScreen: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<
     'WAITING' | 'IN_CONSULT' | 'RESCHEDULED' | 'CANCELLED' | 'COMPLETED' | 'ALL'
-  >('COMPLETED');
+  >('WAITING');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Filter appointments for this doctor or all mock doctor appointments
-  const docAppointments = appointments.filter(
-    (a) =>
-      a.doctorId === doctor.id ||
-      !a.doctorId ||
-      a.doctorName.toLowerCase().includes('syed') ||
-      a.doctorName.toLowerCase().includes('ankur')
-  );
+  // Filter appointments for the logged-in doctor dynamically
+  const docAppointments = activeRole === 'DOCTOR'
+    ? appointments
+    : appointments.filter(
+        (a) => a.doctorId === doctor?.id || a.doctorId === activeDoctorId || !a.doctorId
+      );
 
   const activePatient = docAppointments.find((a) => a.status === 'IN_PROGRESS');
   const waitingPatients = docAppointments.filter((a) => a.status === 'CONFIRMED');
@@ -64,23 +67,38 @@ export const DoctorQueueScreen: React.FC = () => {
     ALL: docAppointments.length,
   };
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setIsRefreshing(true);
-    setTimeout(() => {
-      setIsRefreshing(false);
-      Alert.alert('Queue Synced', 'Live queue synced with Janseva Arogyam server.');
-    }, 400);
+    await refreshRoleData();
+    setIsRefreshing(false);
+    Alert.alert('Queue Synced', 'Live queue synced with Janseva Arogyam server.');
   };
 
-  const handleCallNext = () => {
-    const called = callNextPatient(selectedBranchId, doctor.id);
-    if (called) {
-      Alert.alert(
-        'Patient Called In',
-        `Now calling Token #${called.tokenNumber}: ${called.patientName} into Doctor's chamber.`
-      );
-    } else {
-      Alert.alert('Queue Empty', 'No more patients waiting in the queue.');
+  const handleStartConsult = async (apt: Appointment) => {
+    try {
+      await updateAppointmentStatus(apt.id, 'IN_PROGRESS');
+      const updatedApt = { ...apt, status: 'IN_PROGRESS' as const };
+      
+      if (apt.consultationMode === 'ONLINE_VIDEO') {
+        Alert.alert(
+          'Consultation Started',
+          `Patient ${apt.patientName} is in the queue. Joining video consultation chamber...`,
+          [
+            {
+              text: 'Join Video Call',
+              onPress: () => openVideoCall(updatedApt),
+            },
+            {
+              text: 'View Details',
+              style: 'cancel',
+            },
+          ]
+        );
+      } else {
+        Alert.alert('Consultation Started', `Now consulting with ${apt.patientName}.`);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not start consultation.');
     }
   };
 
@@ -109,11 +127,25 @@ export const DoctorQueueScreen: React.FC = () => {
     return name.slice(0, 2).toUpperCase();
   };
 
+  const todayDisplay = new Date().toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={handleRefresh}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* 1. Header Bar: Live Patient Queue + REAL-TIME SYNC badge */}
       <View style={styles.topHeader}>
@@ -125,12 +157,14 @@ export const DoctorQueueScreen: React.FC = () => {
               <Text style={styles.realtimeText}>REAL-TIME SYNC</Text>
             </View>
           </View>
-          <Text style={styles.subTitle}>Today's appointments and token status</Text>
+          <Text style={styles.subTitle}>
+            {doctor ? `${doctor.name} • ` : ''}Today's appointments & tokens
+          </Text>
         </View>
 
         <View style={styles.headerRightControls}>
           <View style={styles.datePill}>
-            <Text style={styles.datePillText}>24 Sept 2026</Text>
+            <Text style={styles.datePillText}>{todayDisplay}</Text>
           </View>
           <TouchableOpacity
             style={styles.refreshBtn}
@@ -145,8 +179,29 @@ export const DoctorQueueScreen: React.FC = () => {
 
       {/* 2. Four Boxes in 2x2 Grid */}
       <View style={styles.kpiGrid}>
-        {/* Box 1: COMPLETED */}
-        <View style={[styles.kpiBox, styles.kpiBoxCompleted]}>
+        {/* Box 1: WAITING */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setActiveFilter('WAITING')}
+          style={[styles.kpiBox, styles.kpiBoxWaiting]}
+        >
+          <View style={styles.kpiTopRow}>
+            <Text style={[styles.kpiLabel, { color: '#B45309' }]}>WAITING</Text>
+            <View style={[styles.kpiIconWrap, { backgroundColor: '#FEF3C7' }]}>
+              <Icon name="token" size={16} color="#D97706" />
+            </View>
+          </View>
+          <Text style={[styles.kpiValue, { color: '#92400E' }]}>
+            {waitingPatients.length}
+          </Text>
+        </TouchableOpacity>
+
+        {/* Box 2: COMPLETED */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setActiveFilter('COMPLETED')}
+          style={[styles.kpiBox, styles.kpiBoxCompleted]}
+        >
           <View style={styles.kpiTopRow}>
             <Text style={[styles.kpiLabel, { color: '#047857' }]}>COMPLETED</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#D1FAE5' }]}>
@@ -156,23 +211,14 @@ export const DoctorQueueScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#065F46' }]}>
             {completedPatients.length}
           </Text>
-        </View>
-
-        {/* Box 2: RESCHEDULED */}
-        <View style={[styles.kpiBox, styles.kpiBoxRescheduled]}>
-          <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#7C3AED' }]}>RESCHEDULED</Text>
-            <View style={[styles.kpiIconWrap, { backgroundColor: '#EDE9FE' }]}>
-              <Icon name="calendar" size={16} color="#7C3AED" />
-            </View>
-          </View>
-          <Text style={[styles.kpiValue, { color: '#5B21B6' }]}>
-            {rescheduledCount}
-          </Text>
-        </View>
+        </TouchableOpacity>
 
         {/* Box 3: CANCELLED */}
-        <View style={[styles.kpiBox, styles.kpiBoxCancelled]}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setActiveFilter('CANCELLED')}
+          style={[styles.kpiBox, styles.kpiBoxCancelled]}
+        >
           <View style={styles.kpiTopRow}>
             <Text style={[styles.kpiLabel, { color: '#DC2626' }]}>CANCELLED</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#FEE2E2' }]}>
@@ -182,10 +228,14 @@ export const DoctorQueueScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#991B1B' }]}>
             {cancelledPatients.length}
           </Text>
-        </View>
+        </TouchableOpacity>
 
         {/* Box 4: ALL */}
-        <View style={[styles.kpiBox, styles.kpiBoxAll]}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setActiveFilter('ALL')}
+          style={[styles.kpiBox, styles.kpiBoxAll]}
+        >
           <View style={styles.kpiTopRow}>
             <Text style={[styles.kpiLabel, { color: '#2563EB' }]}>ALL</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#DBEAFE' }]}>
@@ -195,7 +245,7 @@ export const DoctorQueueScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#1E40AF' }]}>
             {docAppointments.length}
           </Text>
-        </View>
+        </TouchableOpacity>
       </View>
 
       {/* 3. Active Consultation Chamber Banner (If patient currently inside) */}
@@ -243,18 +293,6 @@ export const DoctorQueueScreen: React.FC = () => {
             />
           </View>
         </CompactCard>
-      )}
-
-      {/* Call Next Patient Quick Action */}
-      {waitingPatients.length > 0 && !activePatient && (
-        <Button
-          title={`Call Next Patient (${waitingPatients.length} Waiting)`}
-          onPress={handleCallNext}
-          variant="secondary"
-          size="md"
-          icon="token"
-          style={{ marginBottom: 10 }}
-        />
       )}
 
       {/* 4. Search Bar */}
@@ -312,12 +350,20 @@ export const DoctorQueueScreen: React.FC = () => {
 
       {/* 6. Patient Rows List */}
       <View style={styles.listSection}>
-        {filteredPatients.length === 0 ? (
+        {isSyncing && docAppointments.length === 0 ? (
+          <View style={[styles.emptyState, { paddingVertical: 40 }]}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.emptyTitle, { marginTop: 14 }]}>Syncing OPD Chamber Queue...</Text>
+            <Text style={styles.emptySub}>
+              Loading live patient tokens and waiting list from hospital server...
+            </Text>
+          </View>
+        ) : filteredPatients.length === 0 ? (
           <View style={styles.emptyState}>
             <Icon name="user-check" size={32} color={colors.textLight} />
             <Text style={styles.emptyTitle}>No Patients in This Filter</Text>
             <Text style={styles.emptySub}>
-              Switch filters above or call in waiting tokens.
+              Switch filters above or wait for new patient check-ins.
             </Text>
           </View>
         ) : (
@@ -330,7 +376,7 @@ export const DoctorQueueScreen: React.FC = () => {
                 <View style={styles.rowMain}>
                   {/* Left: Token Badge */}
                   <View style={styles.tokenPill}>
-                    <Text style={styles.tokenPillText}># {index + 1}</Text>
+                    <Text style={styles.tokenPillText}># {apt.tokenIndex || index + 1}</Text>
                   </View>
 
                   {/* Avatar with Initials */}
@@ -394,10 +440,57 @@ export const DoctorQueueScreen: React.FC = () => {
                             : styles.statusTextCancelled,
                         ]}
                       >
-                        {apt.status}
+                        {apt.status === 'CONFIRMED' ? 'WAITING' : apt.status}
                       </Text>
                     </View>
                   </View>
+                </View>
+
+                {/* Direct Action Row on Card for Doctor */}
+                <View style={styles.cardActionsRow}>
+                  {apt.status === 'CONFIRMED' && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleStartConsult(apt)}
+                      style={styles.cardActionBtnPrimary}
+                    >
+                      <Icon name="stethoscope" size={12} color={colors.white} />
+                      <Text style={styles.cardActionBtnPrimaryText}>Start Consult</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {isVideo && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => openVideoCall(apt)}
+                      style={styles.cardActionBtnSecondary}
+                    >
+                      <Icon name="video" size={12} color="#0D9488" />
+                      <Text style={styles.cardActionBtnSecondaryText}>Join Video</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {apt.status !== 'COMPLETED' && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => openPrescriptionModal(apt)}
+                      style={styles.cardActionBtnOutline}
+                    >
+                      <Icon name="prescription" size={12} color={colors.primary} />
+                      <Text style={styles.cardActionBtnOutlineText}>Write Rx</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {apt.status === 'IN_PROGRESS' && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => completeConsultation(apt.id)}
+                      style={styles.cardActionBtnDone}
+                    >
+                      <Icon name="check" size={12} color="#059669" />
+                      <Text style={styles.cardActionBtnDoneText}>Mark Done</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </CompactCard>
             );
@@ -511,6 +604,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 10,
     borderWidth: 1.5,
+  },
+  kpiBoxWaiting: {
+    borderColor: '#FDE68A',
+    backgroundColor: '#FFFBEB',
   },
   kpiBoxCompleted: {
     borderColor: '#A7F3D0',
@@ -767,6 +864,73 @@ const styles = StyleSheet.create({
   },
   statusTextCancelled: {
     color: '#DC2626',
+  },
+  cardActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  cardActionBtnPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  cardActionBtnPrimaryText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  cardActionBtnSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  cardActionBtnSecondaryText: {
+    color: '#0F766E',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  cardActionBtnOutline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: colors.primary,
+    paddingHorizontal: 9,
+    paddingVertical: 4.5,
+    borderRadius: 6,
+  },
+  cardActionBtnOutlineText: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  cardActionBtnDone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  cardActionBtnDoneText: {
+    color: '#065F46',
+    fontSize: 10,
+    fontWeight: '700',
   },
   emptyState: {
     alignItems: 'center',

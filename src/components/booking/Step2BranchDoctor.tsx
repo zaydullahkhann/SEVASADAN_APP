@@ -10,8 +10,7 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { ConsultationMode } from '../../types';
-import { CLINICS } from '../../data/clinics';
-import { DOCTORS } from '../../data/doctors';
+import { useApp } from '../../context/AppContext';
 import { Icon } from '../common/Icon';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import { Badge } from '../common/Badge';
@@ -31,13 +30,42 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
   onSelectClinic,
   onSelectDoctor,
 }) => {
+  const { doctors, adminBranches } = useApp();
+  const availableDoctors = doctors;
+  const availableClinics = adminBranches;
   const isOnline = consultationMode === 'ONLINE_VIDEO';
 
+  const isDoctorInClinic = (doc: (typeof availableDoctors)[0], targetClinicId: string) => {
+    if (!targetClinicId || targetClinicId === 'all') return true;
+    const targetClinic = availableClinics.find((c) => c.id === targetClinicId);
+    const targetIdLower = targetClinicId.toLowerCase();
+    const targetNameLower = (targetClinic?.name || '').toLowerCase();
+    const targetCityLower = (targetClinic?.city || '').toLowerCase();
+    const targetShortLower = (targetClinic?.shortName || '').toLowerCase();
+
+    if (Array.isArray(doc.clinicsCovered) && doc.clinicsCovered.length > 0) {
+      return doc.clinicsCovered.some((c) => {
+        if (!c) return false;
+        const cLower = c.toLowerCase();
+        return (
+          cLower === targetIdLower ||
+          cLower.includes(targetIdLower) ||
+          targetIdLower.includes(cLower) ||
+          (targetCityLower && (cLower.includes(targetCityLower) || targetCityLower.includes(cLower))) ||
+          (targetShortLower && (cLower.includes(targetShortLower) || targetShortLower.includes(cLower))) ||
+          (targetNameLower && (cLower.includes(targetNameLower) || targetNameLower.includes(cLower)))
+        );
+      });
+    }
+
+    if (doc.isHeadSurgeon) return true;
+    return false;
+  };
+
   // Filter doctors that cover the selected clinic
-  const filteredDoctors = DOCTORS.filter((doc) => {
-    if (!selectedClinicId || selectedClinicId === 'all') return true;
-    return doc.clinicsCovered.includes(selectedClinicId);
-  });
+  const filteredDoctors = availableDoctors.filter((doc) =>
+    isDoctorInClinic(doc, selectedClinicId)
+  );
 
   return (
     <View style={styles.container}>
@@ -55,7 +83,7 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
         </View>
 
         <View style={styles.clinicGrid}>
-          {CLINICS.map((clinic) => {
+          {availableClinics.map((clinic) => {
             const isSelected = selectedClinicId === clinic.id;
             return (
               <TouchableOpacity

@@ -6,13 +6,12 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
-import { DOCTORS } from '../../data/doctors';
-import { CLINICS } from '../../data/clinics';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
 import { Button } from '../../components/common/Button';
@@ -24,9 +23,18 @@ export const DoctorChamberScreen: React.FC = () => {
     activeDeskBranchId,
     appointments,
     openWalkInModal,
+    doctors,
+    adminBranches,
+    isRefreshing,
+    refreshAll,
+    setDoctorDuty,
   } = useApp();
 
-  const currentClinic = CLINICS.find((c) => c.id === activeDeskBranchId) || CLINICS[0];
+  const availableClinics = adminBranches;
+  const availableDoctors = doctors;
+
+  const currentClinic =
+    availableClinics.find((c) => c.id === activeDeskBranchId) || availableClinics[0];
 
   const branchAppointments = appointments.filter(
     (a) => a.clinicId === activeDeskBranchId || !a.clinicId
@@ -35,13 +43,20 @@ export const DoctorChamberScreen: React.FC = () => {
   const waitingList = branchAppointments.filter((a) => a.status === 'CONFIRMED');
   const inConsultList = branchAppointments.filter((a) => a.status === 'IN_PROGRESS');
   const completedList = branchAppointments.filter((a) => a.status === 'COMPLETED');
-  const activeDoctors = DOCTORS.filter((d) => d.dutyStatus === 'AVAILABLE');
 
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* 1. Doctor Chamber Availability Header Card */}
       <View style={styles.chamberHeaderCard}>
@@ -60,7 +75,7 @@ export const DoctorChamberScreen: React.FC = () => {
 
       {/* 3. Doctor Chamber Cards List (Matching Image 2) */}
       <View style={styles.doctorsList}>
-        {DOCTORS.map((doc, idx) => {
+        {availableDoctors.map((doc, idx) => {
           const docApts = branchAppointments.filter(
             (a) =>
               a.doctorId === doc.id ||

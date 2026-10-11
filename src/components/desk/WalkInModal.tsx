@@ -8,6 +8,9 @@ import {
   StyleSheet,
   Alert,
   ScrollView,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
@@ -15,39 +18,49 @@ import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
 import { CLINICS } from '../../data/clinics';
 import { DOCTORS } from '../../data/doctors';
-import { REGISTERED_PATIENTS } from '../../data/mockData';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
 
 export const WalkInModal: React.FC = () => {
-  const { isWalkInModalOpen, closeWalkInModal, createAppointment, queueStatuses } = useApp();
+  const {
+    isWalkInModalOpen,
+    closeWalkInModal,
+    createAppointment,
+    queueStatuses,
+    adminBranches,
+    doctors,
+    lookupPatientByPhone,
+  } = useApp();
 
-  const [clinicId, setClinicId] = useState<string>('sarangpur');
-  const [doctorId, setDoctorId] = useState<string>('doc-ankur');
+  const availableClinics = adminBranches && adminBranches.length > 0 ? adminBranches : CLINICS;
+  const availableDoctors = doctors && doctors.length > 0 ? doctors : DOCTORS;
+
+  const [clinicId, setClinicId] = useState<string>(availableClinics[0]?.id || 'sarangpur');
+  const [doctorId, setDoctorId] = useState<string>(availableDoctors[0]?.id || 'doc-ankur');
   const [phone, setPhone] = useState<string>('');
   const [name, setName] = useState<string>('');
   const [age, setAge] = useState<string>('');
   const [gender, setGender] = useState<'Male' | 'Female' | 'Other'>('Male');
   const [reason, setReason] = useState<string>('Walk-in General Checkup');
   const [cashCollected, setCashCollected] = useState<boolean>(true);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const selectedClinic = CLINICS.find((c) => c.id === clinicId) || CLINICS[0];
-  const selectedDoctor = DOCTORS.find((d) => d.id === doctorId) || DOCTORS[0];
+  const selectedClinic = availableClinics.find((c) => c.id === clinicId) || availableClinics[0];
+  const selectedDoctor = availableDoctors.find((d) => d.id === doctorId) || availableDoctors[0];
   const currentQueue = queueStatuses[clinicId];
 
   const handlePhoneLookup = (text: string) => {
     setPhone(text);
-    const clean = text.replace(/[^0-9]/g, '');
-    const found = REGISTERED_PATIENTS.find((p) => p.phone === clean);
+    const found = lookupPatientByPhone(text);
     if (found) {
       setName(found.name);
-      setAge(found.age);
-      setGender(found.gender);
+      setAge(found.age || '');
+      setGender((found.gender as any) || 'Male');
     }
   };
 
-  const handleIssueToken = () => {
+  const handleIssueToken = async () => {
     if (!name.trim()) {
       Alert.alert('Missing Field', 'Please enter patient name.');
       return;
@@ -57,34 +70,41 @@ export const WalkInModal: React.FC = () => {
       return;
     }
 
-    const apt = createAppointment({
-      consultationMode: 'IN_CLINIC',
-      patientType: 'NEW',
-      clinicId: selectedClinic.id,
-      clinicName: selectedClinic.name,
-      doctorId: selectedDoctor.id,
-      doctorName: selectedDoctor.name,
-      date: 'Today',
-      timeSlot: 'Walk-in Immediate',
-      patientName: name,
-      patientPhone: phone.replace(/[^0-9]/g, ''),
-      patientAge: age || '25',
-      patientGender: gender,
-      reasonForVisit: reason,
-      symptoms: ['Walk-in OPD Entry'],
-      status: 'CONFIRMED',
-      paymentMethod: 'CASH_COUNTER',
-      paymentStatus: cashCollected ? 'PAID' : 'PENDING',
-      feePaid: selectedDoctor.consultationFeeClinic,
-      telemedicineConsentAccepted: true,
-      isWalkIn: true,
-    });
+    setIsSubmitting(true);
+    try {
+      const apt = createAppointment({
+        consultationMode: 'IN_CLINIC',
+        patientType: 'NEW',
+        clinicId: selectedClinic.id,
+        clinicName: selectedClinic.name,
+        doctorId: selectedDoctor.id,
+        doctorName: selectedDoctor.name,
+        date: 'Today',
+        timeSlot: 'Walk-in Immediate',
+        patientName: name,
+        patientPhone: phone.replace(/[^0-9]/g, ''),
+        patientAge: age || '25',
+        patientGender: gender,
+        reasonForVisit: reason,
+        symptoms: ['Walk-in OPD Entry'],
+        status: 'CONFIRMED',
+        paymentMethod: 'CASH_COUNTER',
+        paymentStatus: cashCollected ? 'PAID' : 'PENDING',
+        feePaid: selectedDoctor.consultationFeeClinic,
+        telemedicineConsentAccepted: true,
+        isWalkIn: true,
+      });
 
-    Alert.alert(
-      'Walk-In Token Allotted!',
-      `Token #${apt.tokenNumber} printed for ${apt.patientName}.\nBranch: ${selectedClinic.shortName}\nPosition in Queue: #${apt.tokenIndex}`,
-      [{ text: 'OK', onPress: closeWalkInModal }]
-    );
+      Alert.alert(
+        'Walk-In Token Allotted!',
+        `Token #${apt.tokenNumber} printed for ${apt.patientName}.\nBranch: ${selectedClinic.shortName || selectedClinic.name}\nPosition in Queue: #${apt.tokenIndex}`,
+        [{ text: 'OK', onPress: closeWalkInModal }]
+      );
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to issue walk-in token.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -94,7 +114,10 @@ export const WalkInModal: React.FC = () => {
       transparent={true}
       onRequestClose={closeWalkInModal}
     >
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.backdrop}
+      >
         <View style={styles.container}>
           {/* Header */}
           <View style={styles.header}>
@@ -114,7 +137,12 @@ export const WalkInModal: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.body}
+            contentContainerStyle={{ paddingBottom: 16 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             {/* Live Queue Banner */}
             <View style={styles.queueBanner}>
               <View style={styles.queueItem}>
@@ -136,7 +164,7 @@ export const WalkInModal: React.FC = () => {
             {/* Branch Selector */}
             <Text style={styles.fieldLabel}>Select Clinic Counter</Text>
             <View style={styles.chipsRow}>
-              {CLINICS.map((c) => (
+              {availableClinics.map((c) => (
                 <TouchableOpacity
                   key={c.id}
                   onPress={() => setClinicId(c.id)}
@@ -151,7 +179,7 @@ export const WalkInModal: React.FC = () => {
                       clinicId === c.id && styles.chipTextActive,
                     ]}
                   >
-                    {c.shortName}
+                    {c.shortName || c.name}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -160,7 +188,7 @@ export const WalkInModal: React.FC = () => {
             {/* Doctor Selector */}
             <Text style={[styles.fieldLabel, { marginTop: 10 }]}>Assigning Doctor</Text>
             <View style={styles.chipsRow}>
-              {DOCTORS.map((d) => (
+              {availableDoctors.map((d) => (
                 <TouchableOpacity
                   key={d.id}
                   onPress={() => setDoctorId(d.id)}
@@ -175,7 +203,7 @@ export const WalkInModal: React.FC = () => {
                       doctorId === d.id && styles.chipTextActive,
                     ]}
                   >
-                    {d.name.split(' ')[1]} (₹{d.consultationFeeClinic})
+                    {d.name.split(' ')[1] || d.name} (₹{d.consultationFeeClinic})
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -192,7 +220,7 @@ export const WalkInModal: React.FC = () => {
               keyboardType="phone-pad"
               maxLength={10}
               style={styles.input}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor="#64748B"
             />
 
             {/* Patient Name */}
@@ -202,7 +230,7 @@ export const WalkInModal: React.FC = () => {
               onChangeText={setName}
               placeholder="e.g. Ramesh Kumar"
               style={styles.input}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor="#64748B"
             />
 
             {/* Age & Gender */}
@@ -215,7 +243,7 @@ export const WalkInModal: React.FC = () => {
                   placeholder="Age"
                   keyboardType="numeric"
                   style={styles.input}
-                  placeholderTextColor={colors.textLight}
+                  placeholderTextColor="#64748B"
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -251,7 +279,7 @@ export const WalkInModal: React.FC = () => {
               onChangeText={setReason}
               placeholder="e.g. Fever, wound dressing, child health check"
               style={styles.input}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor="#64748B"
             />
 
             {/* Cash Collection Check */}
@@ -286,19 +314,22 @@ export const WalkInModal: React.FC = () => {
               onPress={closeWalkInModal}
               variant="outline"
               size="sm"
+              disabled={isSubmitting}
               style={{ flex: 1 }}
             />
             <Button
-              title="Generate Token Now"
+              title={isSubmitting ? "Generating..." : "Generate Token Now"}
               onPress={handleIssueToken}
               variant="secondary"
               size="sm"
               icon="token"
+              loading={isSubmitting}
+              disabled={isSubmitting}
               style={{ flex: 1.5 }}
             />
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };

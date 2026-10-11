@@ -7,20 +7,34 @@ import {
   TouchableOpacity,
   Linking,
   Alert,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useApp } from '../context/AppContext';
-import { CLINICS } from '../data/clinics';
-import { DOCTORS } from '../data/doctors';
 import { Icon } from '../components/common/Icon';
 import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
 
 export const ClinicsScreen: React.FC = () => {
-  const { activeRole, queueStatuses, openBookingModal, setActiveTab } = useApp();
+  const {
+    activeRole,
+    queueStatuses,
+    openBookingModal,
+    setActiveTab,
+    adminBranches,
+    doctors,
+    isRefreshing,
+    isSyncing,
+    isLoading,
+    refreshAll,
+  } = useApp();
+
+  const availableClinics = adminBranches;
+  const availableDoctors = doctors;
 
   const handleCall = (phone: string, branchName: string) => {
     Alert.alert(`Call ${branchName}`, `Dial ${phone}?`, [
@@ -33,7 +47,7 @@ export const ClinicsScreen: React.FC = () => {
     ]);
   };
 
-  const handleDirections = (clinic: (typeof CLINICS)[0]) => {
+  const handleDirections = (clinic: (typeof availableClinics)[0]) => {
     const query = `${clinic.name}, ${clinic.city}, Madhya Pradesh`;
     const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
       query
@@ -48,6 +62,14 @@ export const ClinicsScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refreshAll}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {activeRole === 'PATIENT' && (
         <TouchableOpacity
@@ -64,17 +86,29 @@ export const ClinicsScreen: React.FC = () => {
         <View>
           <Text style={styles.headerTitle}>Hospital Clinic Network</Text>
           <Text style={styles.headerSub}>
-            4 equipped OPD centers in Rajgarh District, MP
+            {availableClinics.length} equipped OPD centers in Rajgarh District, MP
           </Text>
         </View>
-        <Badge label="4 Centers" variant="primary" size="sm" />
+        <Badge label={`${availableClinics.length} Centers`} variant="primary" size="sm" />
       </View>
 
-      {CLINICS.map((clinic) => {
-        const queue = queueStatuses[clinic.id];
-        const coveringDoctors = DOCTORS.filter((d) =>
-          d.clinicsCovered.includes(clinic.id)
-        );
+      {(isLoading || isSyncing) && availableClinics.length === 0 ? (
+        <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48 }}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={{ marginTop: 14, fontSize: 13, fontWeight: '700', color: colors.text }}>Loading Hospital Branches...</Text>
+          <Text style={{ marginTop: 4, fontSize: 11, color: colors.textMuted }}>Fetching OPD centers & clinic details from server</Text>
+        </View>
+      ) : availableClinics.length === 0 ? (
+        <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48 }}>
+          <Icon name="hospital" size={36} color={colors.textLight} />
+          <Text style={{ marginTop: 14, fontSize: 13, fontWeight: '700', color: colors.text }}>No Branch Clinics Found</Text>
+        </View>
+      ) : (
+        availableClinics.map((clinic) => {
+          const queue = queueStatuses[clinic.id];
+          const coveringDoctors = availableDoctors.filter((d) =>
+            d.clinicsCovered && d.clinicsCovered.includes(clinic.id)
+          );
 
         return (
           <CompactCard key={clinic.id} style={styles.clinicCard}>
@@ -184,7 +218,7 @@ export const ClinicsScreen: React.FC = () => {
             </View>
           </CompactCard>
         );
-      })}
+      }))}
     </ScrollView>
   );
 };

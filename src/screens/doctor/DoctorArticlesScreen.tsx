@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,17 @@ import {
   Alert,
   Share,
   Image,
+  RefreshControl,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import {
+  pick,
+  types,
+  isErrorWithCode,
+  errorCodes,
+} from '@react-native-documents/picker';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
@@ -18,6 +28,7 @@ import { useApp } from '../../context/AppContext';
 import { Icon } from '../../components/common/Icon';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
+import { doctorApi, publicApi } from '../../services/api';
 
 export interface HealthArticle {
   id: string;
@@ -31,6 +42,7 @@ export interface HealthArticle {
   authorRole: string;
   coverType: 'diet_plate' | 'veggies' | 'hygiene' | 'bp_monitor' | 'custom';
   coverBg: string;
+  coverImageUri?: string;
 }
 
 const INITIAL_ARTICLES: HealthArticle[] = [
@@ -111,6 +123,13 @@ const INITIAL_ARTICLES: HealthArticle[] = [
   },
 ];
 
+const PRESET_COVERS: { key: HealthArticle['coverType']; title: string; subtitle: string; icon: string }[] = [
+  { key: 'diet_plate', title: 'Balanced Diet', subtitle: 'Nutrition & Meals', icon: '🥗' },
+  { key: 'veggies', title: 'Healthy Greens', subtitle: 'Organic Nutrition', icon: '🥬' },
+  { key: 'hygiene', title: 'Hygiene & Flu', subtitle: 'Handwashing & Safety', icon: '🧼' },
+  { key: 'bp_monitor', title: 'Cardio & BP', subtitle: 'Heart & BP Vitals', icon: '🫀' },
+];
+
 export const DoctorArticlesScreen: React.FC = () => {
   const { authUser } = useApp();
 
@@ -118,6 +137,8 @@ export const DoctorArticlesScreen: React.FC = () => {
   const [selectedArticle, setSelectedArticle] = useState<HealthArticle | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingArticle, setEditingArticle] = useState<HealthArticle | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form Fields matching user requirements
   const [formTitle, setFormTitle] = useState('');
@@ -126,7 +147,46 @@ export const DoctorArticlesScreen: React.FC = () => {
   const [formExcerpt, setFormExcerpt] = useState('');
   const [formContent, setFormContent] = useState('');
   const [formCoverType, setFormCoverType] = useState<HealthArticle['coverType']>('diet_plate');
-  const [hasUploadedCover, setHasUploadedCover] = useState(true);
+  const [formCoverImageUri, setFormCoverImageUri] = useState<string | null>(null);
+  const [formCoverImageName, setFormCoverImageName] = useState<string | null>(null);
+
+  const fetchArticles = async () => {
+    try {
+      const res = await publicApi.getArticles().catch(() => null);
+      if (res?.articles && res.articles.length > 0) {
+        const mapped: HealthArticle[] = res.articles.map((a: any, idx: number) => {
+          const coverTypes: HealthArticle['coverType'][] = ['diet_plate', 'veggies', 'hygiene', 'bp_monitor'];
+          return {
+            id: a.id,
+            title: a.title,
+            category: (a.category || 'General Medicine').toUpperCase(),
+            readTime: a.readTime || `${a.readingTimeMinutes || 5} min read`,
+            publishDate: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent',
+            author: a.authorName || a.doctor?.name || 'Dr. Syed',
+            authorRole: a.authorDesignation || a.doctor?.qualifications || 'Consultant Specialist',
+            coverType: a.coverImageUri || a.imageUrl ? 'custom' : ((a.coverPreset as any) || coverTypes[idx % coverTypes.length]),
+            coverBg: idx % 2 === 0 ? '#FEF3C7' : '#E0F2FE',
+            coverImageUri: a.coverImageUri || a.imageUrl || undefined,
+            excerpt: a.excerpt || a.summary || (a.content ? a.content.substring(0, 100) + '...' : 'Medical guidance'),
+            content: a.content || a.body || 'Clinical guidance provided by consultant specialist.',
+          };
+        });
+        setArticles(mapped);
+      }
+    } catch (e) {
+      console.log('[ARTICLES] Local state fallback active');
+    }
+  };
+
+  useEffect(() => {
+    fetchArticles();
+  }, []);
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    await fetchArticles();
+    setIsRefreshing(false);
+  };
 
   const categories = [
     'General Medicine',
@@ -145,7 +205,8 @@ export const DoctorArticlesScreen: React.FC = () => {
     setFormExcerpt('');
     setFormContent('');
     setFormCoverType('diet_plate');
-    setHasUploadedCover(true);
+    setFormCoverImageUri(null);
+    setFormCoverImageName(null);
     setIsAddModalOpen(true);
   };
 
@@ -157,11 +218,43 @@ export const DoctorArticlesScreen: React.FC = () => {
     setFormExcerpt(art.excerpt);
     setFormContent(art.content);
     setFormCoverType(art.coverType);
-    setHasUploadedCover(true);
+    setFormCoverImageUri(art.coverImageUri || null);
+    setFormCoverImageName(art.coverImageUri ? 'Uploaded Image' : null);
     setIsAddModalOpen(true);
   };
 
-  const handleSaveArticle = () => {
+  /**
+   * Dedicated App Image Picker - restricts strictly to images (photos/gallery), not arbitrary files!
+   */
+  const handlePickImage = async () => {
+    try {
+      const results = await pick({
+        type: [types.images], // strictly only images (JPG, PNG, WEBP, etc.)
+        allowMultiSelection: false,
+      });
+
+      if (results && results.length > 0) {
+        const picked = results[0];
+        setFormCoverImageUri(picked.uri);
+        setFormCoverImageName(picked.name || 'article_cover.jpg');
+        setFormCoverType('custom');
+      }
+    } catch (err: unknown) {
+      if (isErrorWithCode(err) && err.code === errorCodes.OPERATION_CANCELED) {
+        return;
+      }
+      console.warn('[IMAGE_PICKER_ERROR]', err);
+      Alert.alert('Image Picker', 'Could not access photo gallery. Please try again.');
+    }
+  };
+
+  const handleRemoveCustomImage = () => {
+    setFormCoverImageUri(null);
+    setFormCoverImageName(null);
+    setFormCoverType('diet_plate');
+  };
+
+  const handleSaveArticle = async () => {
     if (!formTitle.trim()) {
       Alert.alert('Required Field', 'Please enter an Article Title.');
       return;
@@ -171,50 +264,75 @@ export const DoctorArticlesScreen: React.FC = () => {
       return;
     }
 
-    if (editingArticle) {
-      setArticles((prev) =>
-        prev.map((a) =>
-          a.id === editingArticle.id
-            ? {
-                ...a,
-                title: formTitle.trim(),
-                category: formCategory.toUpperCase(),
-                readTime: `${formReadTime.trim() || '5'} min read`,
-                excerpt: formExcerpt.trim(),
-                content:
-                  formContent.trim() ||
-                  'Detailed health recommendations and medical guidance provided by consultant specialist.',
-                coverType: formCoverType,
-              }
-            : a
-        )
-      );
-      Alert.alert('Article Updated', 'Changes saved successfully.');
-    } else {
-      const newArt: HealthArticle = {
-        id: `art-${Date.now()}`,
-        title: formTitle.trim(),
-        category: formCategory.toUpperCase(),
-        readTime: `${formReadTime.trim() || '5'} min read`,
-        publishDate: '24 Sept 2026',
-        author: authUser?.name || 'Dr. Syed',
-        authorRole: 'Senior Medical Officer • MBBS, MD',
-        coverType: formCoverType,
-        coverBg:
-          formCategory === 'Cardiology'
-            ? '#F1F5F9'
-            : formCategory === 'Diabetes & Metabolic'
-            ? '#DCFCE7'
-            : '#E0F2FE',
-        excerpt: formExcerpt.trim(),
-        content:
-          formContent.trim() ||
-          'Detailed health recommendations, precautions, and dietary guidance provided by consultant doctor.',
-      };
-      setArticles((prev) => [newArt, ...prev]);
-      Alert.alert('Article Published', 'New medical article added to Doctor Knowledge Base.');
+    setIsSubmitting(true);
+    try {
+      if (editingArticle) {
+        await doctorApi.updateArticle(editingArticle.id, {
+          title: formTitle.trim(),
+          category: formCategory.toUpperCase(),
+          readTime: `${formReadTime.trim() || '5'} min read`,
+          excerpt: formExcerpt.trim(),
+          content: formContent.trim() || 'Detailed health recommendations provided by consultant doctor.',
+          imageUrl: formCoverImageUri,
+          coverPreset: formCoverType,
+        }).catch(() => {});
+
+        setArticles((prev) =>
+          prev.map((a) =>
+            a.id === editingArticle.id
+              ? {
+                  ...a,
+                  title: formTitle.trim(),
+                  category: formCategory.toUpperCase(),
+                  readTime: `${formReadTime.trim() || '5'} min read`,
+                  excerpt: formExcerpt.trim(),
+                  content:
+                    formContent.trim() ||
+                    'Detailed health recommendations and medical guidance provided by consultant specialist.',
+                  coverType: formCoverType,
+                  coverImageUri: formCoverImageUri || undefined,
+                }
+              : a
+          )
+        );
+        Alert.alert('Article Updated', 'Changes saved successfully.');
+      } else {
+        const createRes = await doctorApi.createArticle({
+          title: formTitle.trim(),
+          category: formCategory.toUpperCase(),
+          readTime: `${formReadTime.trim() || '5'} min read`,
+          excerpt: formExcerpt.trim(),
+          content: formContent.trim() || 'Detailed health recommendations provided by consultant doctor.',
+        }).catch(() => null);
+
+        const newArt: HealthArticle = {
+          id: createRes?.article?.id || `art-${Date.now()}`,
+          title: formTitle.trim(),
+          category: formCategory.toUpperCase(),
+          readTime: `${formReadTime.trim() || '5'} min read`,
+          publishDate: 'Today',
+          author: authUser?.name || 'Dr. Syed',
+          authorRole: 'Senior Medical Officer • MBBS, MD',
+          coverType: formCoverType,
+          coverBg:
+            formCategory === 'Cardiology'
+              ? '#F1F5F9'
+              : formCategory === 'Diabetes & Metabolic'
+              ? '#DCFCE7'
+              : '#E0F2FE',
+          coverImageUri: formCoverImageUri || undefined,
+          excerpt: formExcerpt.trim(),
+          content:
+            formContent.trim() ||
+            'Detailed health recommendations, precautions, and dietary guidance provided by consultant doctor.',
+        };
+        setArticles((prev) => [newArt, ...prev]);
+        Alert.alert('Article Published', 'New medical article added to Doctor Knowledge Base.');
+      }
+      setIsAddModalOpen(false);
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsAddModalOpen(false);
   };
 
   const handleDelete = (id: string, title: string) => {
@@ -226,7 +344,8 @@ export const DoctorArticlesScreen: React.FC = () => {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
+            doctorApi.deleteArticle(id).catch(() => {});
             setArticles((prev) => prev.filter((a) => a.id !== id));
             if (selectedArticle?.id === id) {
               setSelectedArticle(null);
@@ -244,8 +363,23 @@ export const DoctorArticlesScreen: React.FC = () => {
     }).catch(() => {});
   };
 
-  // Render Cover Banner Illustration/Design matching Image 3
+  // Render Cover Banner Illustration or Uploaded Image
   const renderCardCover = (art: HealthArticle) => {
+    if (art.coverImageUri) {
+      return (
+        <View style={styles.coverContainer}>
+          <Image
+            source={{ uri: art.coverImageUri }}
+            style={styles.cardCoverCustomImage}
+            resizeMode="cover"
+          />
+          <View style={styles.coverCategoryOverlay}>
+            <Text style={styles.coverCategoryText}>{art.category}</Text>
+          </View>
+        </View>
+      );
+    }
+
     if (art.coverType === 'hygiene') {
       return (
         <View style={[styles.coverContainer, { backgroundColor: '#0284C7' }]}>
@@ -258,7 +392,6 @@ export const DoctorArticlesScreen: React.FC = () => {
               Remember 'catch it, bin it, kill it' when it comes to sneezing and coughing.
             </Text>
           </View>
-          {/* Category Top Left Overlay */}
           <View style={styles.coverCategoryOverlay}>
             <Text style={styles.coverCategoryText}>{art.category}</Text>
           </View>
@@ -277,7 +410,6 @@ export const DoctorArticlesScreen: React.FC = () => {
               <Text style={{ fontSize: 18 }}>🍴</Text>
             </View>
           </View>
-          {/* Category Top Left Overlay */}
           <View style={styles.coverCategoryOverlay}>
             <Text style={styles.coverCategoryText}>{art.category}</Text>
           </View>
@@ -292,7 +424,6 @@ export const DoctorArticlesScreen: React.FC = () => {
             <Icon name="heart" size={28} color="#0F4C81" />
             <Text style={styles.bpGraphicText}>OMRON BP 120/80</Text>
           </View>
-          {/* Category Top Left Overlay */}
           <View style={styles.coverCategoryOverlay}>
             <Text style={styles.coverCategoryText}>{art.category}</Text>
           </View>
@@ -307,7 +438,6 @@ export const DoctorArticlesScreen: React.FC = () => {
           <Text style={{ fontSize: 20 }}>🥬 🍅 🫑 🥒</Text>
           <Text style={styles.veggiesLabel}>spinach • bell peppers • tomatoes</Text>
         </View>
-        {/* Category Top Left Overlay */}
         <View style={styles.coverCategoryOverlay}>
           <Text style={styles.coverCategoryText}>{art.category}</Text>
         </View>
@@ -320,6 +450,14 @@ export const DoctorArticlesScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={handleRefresh}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
       {/* 1. Header Matching Image 3 */}
       <View style={styles.headerRow}>
@@ -395,14 +533,17 @@ export const DoctorArticlesScreen: React.FC = () => {
         ))}
       </View>
 
-      {/* 3. Modal: Add / Edit Article Form (Exact Required Fields) */}
+      {/* 3. Modal: Add / Edit Article Form */}
       <Modal
         visible={isAddModalOpen}
         transparent
         animationType="slide"
         onRequestClose={() => setIsAddModalOpen(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
           <View style={styles.modalSheet}>
             <View style={styles.modalSheetHeader}>
               <View>
@@ -423,7 +564,8 @@ export const DoctorArticlesScreen: React.FC = () => {
 
             <ScrollView
               style={styles.sheetBody}
-              contentContainerStyle={{ paddingBottom: 24 }}
+              contentContainerStyle={{ paddingBottom: 28 }}
+              keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               {/* Field 1: Article Title * */}
@@ -433,7 +575,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                   value={formTitle}
                   onChangeText={setFormTitle}
                   placeholder="eg Managing Hypertension and BP Control in Summers"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor="#64748B"
                   style={styles.formInputField}
                 />
               </View>
@@ -471,7 +613,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                   value={formReadTime}
                   onChangeText={setFormReadTime}
                   placeholder="5"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor="#64748B"
                   keyboardType="numeric"
                   style={styles.formInputField}
                 />
@@ -484,7 +626,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                   value={formExcerpt}
                   onChangeText={setFormExcerpt}
                   placeholder="Brief 1-2 sentence preview for patient cards..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor="#64748B"
                   multiline
                   numberOfLines={2}
                   style={[styles.formInputField, styles.textareaShort]}
@@ -498,61 +640,89 @@ export const DoctorArticlesScreen: React.FC = () => {
                   value={formContent}
                   onChangeText={setFormContent}
                   placeholder="Detailed health recommendations, precautions, and dietary guidance..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor="#64748B"
                   multiline
                   numberOfLines={5}
                   style={[styles.formInputField, styles.textareaLong]}
                 />
               </View>
 
-              {/* Field 6: Upload Cover Image * */}
+              {/* Field 6: Cover Image Selection (Image Picker & Themes) */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Upload Cover Image *</Text>
+                <Text style={styles.fieldLabel}>Article Cover Image *</Text>
+                
+                {/* 1. Pick From Device Photo Gallery (Image only, not file/pdf) */}
                 <TouchableOpacity
-                  style={styles.uploadCoverBox}
-                  onPress={() => {
-                    const types: HealthArticle['coverType'][] = [
-                      'veggies',
-                      'diet_plate',
-                      'hygiene',
-                      'bp_monitor',
-                    ];
-                    const next =
-                      types[(types.indexOf(formCoverType) + 1) % types.length];
-                    setFormCoverType(next);
-                    setHasUploadedCover(true);
-                    Alert.alert('Cover Selected', `Selected theme: ${next.replace('_', ' ')}`);
-                  }}
+                  style={styles.uploadImageTriggerBtn}
+                  onPress={handlePickImage}
                   activeOpacity={0.8}
                 >
-                  <Icon name="camera" size={20} color="#0F766E" />
-                  <View style={{ flex: 1, marginLeft: 8 }}>
-                    <Text style={styles.uploadTitle}>
-                      {hasUploadedCover
-                        ? `Cover Selected: ${formCoverType.replace('_', ' ').toUpperCase()}`
-                        : 'Tap to browse / upload cover image'}
-                    </Text>
-                    <Text style={styles.uploadSub}>
-                      JPG, PNG or SVG medical cover banner (Tap to toggle preset)
+                  <View style={styles.uploadImageTriggerIconWrap}>
+                    <Icon name="camera" size={18} color="#0F766E" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.uploadTriggerTitle}>Choose Image from Gallery</Text>
+                    <Text style={styles.uploadTriggerSub}>
+                      Select JPG, PNG or WEBP photo from your device
                     </Text>
                   </View>
-                  <Badge label="CHOOSE" variant="primary" size="sm" />
+                  <View style={styles.galleryBadge}>
+                    <Text style={styles.galleryBadgeText}>PHOTOS</Text>
+                  </View>
                 </TouchableOpacity>
+
+                {/* 2. Live Selected Image Preview */}
+                {formCoverImageUri ? (
+                  <View style={styles.imagePreviewCard}>
+                    <Image
+                      source={{ uri: formCoverImageUri }}
+                      style={styles.imagePreviewThumb}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.imagePreviewDetails}>
+                      <Text style={styles.imagePreviewName} numberOfLines={1}>
+                        {formCoverImageName || 'Custom Article Cover Image'}
+                      </Text>
+                      <Text style={styles.imagePreviewStatus}>✓ Cover Image Attached</Text>
+                      <View style={styles.imageActionButtonsRow}>
+                        <TouchableOpacity
+                          style={styles.btnChangeImage}
+                          onPress={handlePickImage}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.btnChangeImageText}>Change Image</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.btnRemoveImage}
+                          onPress={handleRemoveCustomImage}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.btnRemoveImageText}>Remove</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
               </View>
 
               {/* Save / Publish Button */}
               <TouchableOpacity
-                style={styles.btnSubmitArticle}
+                style={[styles.btnSubmitArticle, isSubmitting && { opacity: 0.7 }]}
                 onPress={handleSaveArticle}
+                disabled={isSubmitting}
                 activeOpacity={0.85}
               >
-                <Text style={styles.btnSubmitArticleText}>
-                  {editingArticle ? 'Save Changes' : 'Publish Article to Portal'}
-                </Text>
+                {isSubmitting ? (
+                  <ActivityIndicator color={colors.white} size="small" />
+                ) : (
+                  <Text style={styles.btnSubmitArticleText}>
+                    {editingArticle ? 'Save Changes' : 'Publish Article to Portal'}
+                  </Text>
+                )}
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 4. Full Article Reader Modal */}
@@ -592,6 +762,17 @@ export const DoctorArticlesScreen: React.FC = () => {
                 contentContainerStyle={{ paddingBottom: 24 }}
                 showsVerticalScrollIndicator={false}
               >
+                {/* Cover Banner in Reader */}
+                {selectedArticle.coverImageUri && (
+                  <View style={styles.readerCoverBanner}>
+                    <Image
+                      source={{ uri: selectedArticle.coverImageUri }}
+                      style={styles.readerCoverImage}
+                      resizeMode="cover"
+                    />
+                  </View>
+                )}
+
                 {/* Author Strip */}
                 <View style={styles.articleAuthorBox}>
                   <View style={styles.authorAvatarCircle}>
@@ -721,6 +902,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  cardCoverCustomImage: {
+    width: '100%',
+    height: '100%',
+  },
+  readerCoverBanner: {
+    height: 140,
+    borderRadius: 8,
+    overflow: 'hidden',
+    marginBottom: 12,
+  },
+  readerCoverImage: {
+    width: '100%',
+    height: '100%',
   },
   coverCategoryOverlay: {
     position: 'absolute',
@@ -956,7 +1152,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
   },
-  uploadCoverBox: {
+  uploadImageTriggerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F0FDFA',
@@ -965,16 +1161,95 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderRadius: 8,
     padding: 10,
+    gap: 10,
   },
-  uploadTitle: {
-    fontSize: 11,
+  uploadImageTriggerIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#CCFBF1',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  uploadTriggerTitle: {
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#0F766E',
   },
-  uploadSub: {
+  uploadTriggerSub: {
     fontSize: 9,
     color: '#64748B',
     marginTop: 1,
+  },
+  galleryBadge: {
+    backgroundColor: '#0F766E',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 4,
+  },
+  galleryBadgeText: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  imagePreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    padding: 8,
+    marginTop: 8,
+    gap: 10,
+  },
+  imagePreviewThumb: {
+    width: 54,
+    height: 54,
+    borderRadius: 6,
+    backgroundColor: '#E2E8F0',
+  },
+  imagePreviewDetails: {
+    flex: 1,
+  },
+  imagePreviewName: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  imagePreviewStatus: {
+    fontSize: 9,
+    color: '#059669',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  imageActionButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 5,
+  },
+  btnChangeImage: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    backgroundColor: '#E0F2FE',
+    borderRadius: 4,
+  },
+  btnChangeImageText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#0284C7',
+  },
+  btnRemoveImage: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 4,
+  },
+  btnRemoveImageText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#DC2626',
   },
   btnSubmitArticle: {
     backgroundColor: '#0F766E',
@@ -1040,3 +1315,5 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
 });
+
+
