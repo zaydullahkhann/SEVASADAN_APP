@@ -12,6 +12,7 @@ import { typography } from '../../theme/typography';
 import { ConsultationMode } from '../../types';
 import { COMMON_SYMPTOMS } from '../../data/specialties';
 import { Icon } from '../common/Icon';
+import { useTranslation } from '../../i18n';
 
 interface Step4Props {
   consultationMode: ConsultationMode;
@@ -28,6 +29,7 @@ export const Step4IntakeConsent: React.FC<Step4Props> = ({
   telemedicineConsentAccepted,
   onUpdate,
 }) => {
+  const { t } = useTranslation();
   const isOnline = consultationMode === 'ONLINE_VIDEO';
 
   const toggleSymptom = (sym: string) => {
@@ -45,9 +47,9 @@ export const Step4IntakeConsent: React.FC<Step4Props> = ({
     <View style={styles.container}>
       {/* 1. Common Symptoms Chips */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>1. Select Symptoms / Concern</Text>
+        <Text style={styles.sectionTitle}>{t('booking.selectSymptoms', '1. Select Symptoms / Concern')}</Text>
         <Text style={styles.sectionSubtitle}>
-          Tap any that apply to help doctor prepare beforehand:
+          {t('booking.selectSymptomsSub', 'Tap any that apply to help doctor prepare beforehand:')}
         </Text>
         <View style={styles.symptomsGrid}>
           {COMMON_SYMPTOMS.map((sym) => {
@@ -81,7 +83,7 @@ export const Step4IntakeConsent: React.FC<Step4Props> = ({
 
       {/* 2. Reason for Visit */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>2. Describe Health Issue (Optional)</Text>
+        <Text style={styles.sectionTitle}>{t('booking.describeIssue', '2. Describe Health Issue (Optional)')}</Text>
         <TextInput
           value={reasonForVisit}
           onChangeText={(text) => onUpdate('reasonForVisit', text)}
@@ -116,8 +118,8 @@ export const Step4IntakeConsent: React.FC<Step4Props> = ({
           <View style={styles.consentTextContainer}>
             <Text style={styles.consentHeading}>
               {isOnline
-                ? 'Telemedicine Medical Consent *'
-                : 'In-Clinic OPD Registration Consent *'}
+                ? t('booking.teleConsent', 'Telemedicine Medical Consent *')
+                : t('booking.inClinicConsent', 'In-Clinic OPD Registration Consent *')}
             </Text>
             <Text style={styles.consentBody}>
               {isOnline

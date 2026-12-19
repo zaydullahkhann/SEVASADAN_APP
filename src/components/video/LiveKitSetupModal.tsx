@@ -16,6 +16,7 @@ import { typography } from '../../theme/typography';
 import { LIVEKIT_CONFIG, updateLiveKitConfig } from '../../services/livekitConfig';
 import { Icon } from '../common/Icon';
 import { Button } from '../common/Button';
+import { useTranslation } from '../../i18n';
 
 interface LiveKitSetupModalProps {
   visible: boolean;
@@ -28,24 +29,25 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
   onClose,
   onConfigSaved,
 }) => {
+  const { t } = useTranslation();
   const [url, setUrl] = useState(LIVEKIT_CONFIG.serverUrl);
   const [key, setKey] = useState(LIVEKIT_CONFIG.apiKey);
   const [secret, setSecret] = useState(LIVEKIT_CONFIG.apiSecret);
 
   const handleOpenLiveKitCloud = () => {
     Linking.openURL('https://cloud.livekit.io').catch(() => {
-      Alert.alert('Open Browser', 'Please visit https://cloud.livekit.io in your browser.');
+      Alert.alert(t('video.openBrowserTitle', 'Open Browser'), t('video.openBrowserMsg', 'Please visit https://cloud.livekit.io in your browser.'));
     });
   };
 
   const handleSave = () => {
     if (url.trim() && !url.trim().startsWith('wss://') && !url.trim().startsWith('ws://')) {
-      Alert.alert('Invalid WebSocket URL', 'LiveKit server URL must start with wss:// (e.g. wss://myproject.livekit.cloud)');
+      Alert.alert(t('video.invalidWsUrlTitle', 'Invalid WebSocket URL'), t('video.invalidWsUrlMsg', 'LiveKit server URL must start with wss:// (e.g. wss://myproject.livekit.cloud)'));
       return;
     }
 
     updateLiveKitConfig(url, key, secret);
-    Alert.alert('LiveKit Config Saved', 'Your LiveKit Cloud credentials have been saved for this session.');
+    Alert.alert(t('video.configSavedTitle', 'LiveKit Config Saved'), t('video.configSavedMsg', 'Your LiveKit Cloud credentials have been saved for this session.'));
     onConfigSaved();
     onClose();
   };
@@ -56,8 +58,8 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
         <View style={styles.modalCard}>
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
-              <Text style={styles.liveKitBadge}>LiveKit WebRTC</Text>
-              <Text style={styles.title}>Cloud Credentials</Text>
+              <Text style={styles.liveKitBadge}>{t('video.liveKitWebRtc', 'LiveKit WebRTC')}</Text>
+              <Text style={styles.title}>{t('video.cloudCredentials', 'Cloud Credentials')}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Icon name="close" size={16} color={colors.textMuted} />
@@ -66,15 +68,15 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
 
           <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
             <Text style={styles.helperText}>
-              LiveKit powers real-time HD video and audio for Dr. Ankur Deshwali's Telemedicine consultations.
+              {t('video.cloudHelper', "LiveKit powers real-time HD video and audio for Dr. Ankur Deshwali's Telemedicine consultations.")}
             </Text>
 
             {/* Quick 3-Step Guide */}
             <View style={styles.stepsCard}>
-              <Text style={styles.stepsTitle}>Quick Setup (Takes 2 Minutes):</Text>
-              <Text style={styles.stepItem}>1. Sign up for free at <Text style={styles.stepLink}>cloud.livekit.io</Text></Text>
-              <Text style={styles.stepItem}>2. Create a project named <Text style={styles.stepBold}>Sevasadan</Text></Text>
-              <Text style={styles.stepItem}>3. Go to <Text style={styles.stepBold}>Settings → Keys</Text> and paste below:</Text>
+              <Text style={styles.stepsTitle}>{t('video.quickSetup', 'Quick Setup (Takes 2 Minutes):')}</Text>
+              <Text style={styles.stepItem}>{t('video.step1Signup', '1. Sign up for free at')} <Text style={styles.stepLink}>cloud.livekit.io</Text></Text>
+              <Text style={styles.stepItem}>{t('video.step2CreateProject', '2. Create a project named')} <Text style={styles.stepBold}>Sevasadan</Text></Text>
+              <Text style={styles.stepItem}>{t('video.step3CopyKeys', '3. Go to Settings → Keys and paste below:')}</Text>
 
               <TouchableOpacity
                 activeOpacity={0.8}
@@ -82,13 +84,13 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
                 style={styles.openCloudBtn}
               >
                 <Icon name="sparkles" size={14} color={colors.primary} />
-                <Text style={styles.openCloudBtnText}>Open LiveKit Cloud in Browser ↗</Text>
+                <Text style={styles.openCloudBtnText}>{t('video.openCloudInBrowser', 'Open LiveKit Cloud in Browser ↗')}</Text>
               </TouchableOpacity>
             </View>
 
             {/* Form Fields */}
             <View style={styles.inputGroup}>
-              <Text style={styles.label}>LiveKit Server WebSocket URL</Text>
+              <Text style={styles.label}>{t('video.serverUrlLabel', 'LiveKit Server WebSocket URL')}</Text>
               <TextInput
                 value={url}
                 onChangeText={setUrl}
@@ -101,7 +103,7 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
             </View>
 
             <View style={styles.inputGroup}>
-              <Text style={styles.label}>API Key (Optional for Client)</Text>
+              <Text style={styles.label}>{t('video.apiKeyLabel', 'API Key (Optional for Client)')}</Text>
               <TextInput
                 value={key}
                 onChangeText={setKey}
@@ -114,7 +116,7 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
             </View>
 
             <View style={styles.inputGroup}>
-              <Text style={styles.label}>API Secret / Room Token</Text>
+              <Text style={styles.label}>{t('video.apiSecretLabel', 'API Secret / Room Token')}</Text>
               <TextInput
                 value={secret}
                 onChangeText={setSecret}
@@ -130,14 +132,14 @@ export const LiveKitSetupModal: React.FC<LiveKitSetupModalProps> = ({
 
           <View style={styles.footer}>
             <Button
-              title="Cancel"
+              title={t('common.cancel', 'Cancel')}
               variant="outline"
               size="sm"
               onPress={onClose}
               style={{ flex: 1 }}
             />
             <Button
-              title="Save & Connect"
+              title={t('common.save', 'Save & Connect')}
               variant="primary"
               size="sm"
               icon="check"

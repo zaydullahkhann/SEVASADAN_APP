@@ -67,6 +67,127 @@ export const authApi = {
   },
 
   /**
+   * Check Patient Eligibility before sending Firebase OTP
+   */
+  async checkPatientEligibility(phone: string, mode: 'LOGIN' | 'REGISTER') {
+    return apiClient.post<{ eligible: boolean }>('/auth/patient/check-eligibility', {
+      phone,
+      mode,
+    });
+  },
+
+  /**
+   * Register Patient with Firebase Phone OTP ID Token
+   */
+  async registerPatientWithOtp(name: string, phone: string, idToken: string) {
+    return apiClient.post<{
+      user: {
+        id: string;
+        name: string;
+        phone?: string;
+        email?: string;
+        patientId?: string;
+        role: 'PATIENT';
+      };
+      accessToken: string;
+      refreshToken?: string;
+    }>('/auth/patient/register', {
+      name,
+      phone,
+      idToken,
+    });
+  },
+
+  /**
+   * Login Patient with Firebase Phone OTP ID Token
+   */
+  async loginPatientWithOtp(phone: string, idToken: string) {
+    return apiClient.post<{
+      user: {
+        id: string;
+        name: string;
+        phone?: string;
+        email?: string;
+        patientId?: string;
+        role: 'PATIENT';
+      };
+      accessToken: string;
+      refreshToken?: string;
+    }>('/auth/patient/login', {
+      phone,
+      idToken,
+    });
+  },
+
+  /**
+   * Register Patient with MPIN (default 0786) — kept for backwards compatibility
+   */
+  async registerPatientWithMpin(name: string, phone: string, idToken?: string) {
+    return apiClient.post<{
+      user: {
+        id: string;
+        name: string;
+        phone?: string;
+        email?: string;
+        patientId?: string;
+        role: 'PATIENT';
+      };
+      mpin?: string;
+      accessToken: string;
+      refreshToken?: string;
+    }>('/auth/patient/register', {
+      name,
+      phone,
+      ...(idToken ? { idToken } : {}),
+    });
+  },
+
+  /**
+   * Login Patient with 4-Digit MPIN — kept for backwards compatibility
+   */
+  async loginPatientWithMpin(phone: string, mpin: string, idToken?: string) {
+    return apiClient.post<{
+      user: {
+        id: string;
+        name: string;
+        phone?: string;
+        email?: string;
+        patientId?: string;
+        role: 'PATIENT';
+      };
+      accessToken: string;
+      refreshToken?: string;
+    }>('/auth/patient/login-mpin', {
+      phone,
+      mpin,
+      ...(idToken ? { idToken } : {}),
+    });
+  },
+
+  /**
+   * Forgot Password (Doctor / Staff / Admin)
+   */
+  async forgotPassword(email: string, role?: 'ADMIN' | 'DOCTOR' | 'STAFF') {
+    return apiClient.post<{ message?: string }>('/auth/forgot-password', {
+      email,
+      ...(role ? { role } : {}),
+    });
+  },
+
+  /**
+   * Reset Password with Reset Token (Doctor / Staff / Admin)
+   */
+  async resetPassword(token: string, newPassword: string, confirmPassword: string) {
+    return apiClient.post<{ message?: string }>(
+      `/auth/reset-password/${encodeURIComponent(token.trim())}`,
+      {
+        newPassword,
+        confirmPassword,
+      }
+    );
+  },
+
+  /**
    * Refresh Token
    */
   async refresh(refreshToken?: string) {
@@ -128,6 +249,10 @@ export const patientApi = {
     return apiClient.get<{ user: any }>('/patient/me');
   },
 
+  async updateProfile(data: { name?: string; phone?: string; age?: number }) {
+    return apiClient.put<{ user: any }>('/patient/me', data);
+  },
+
   async getAppointments() {
     return apiClient.get<{ appointments: any[] }>('/patient/appointments');
   },
@@ -142,8 +267,11 @@ export const patientApi = {
     medicalConcerns?: string;
     couponCode?: string;
     useWalletBalance?: boolean;
-    paymentMode: 'CASH' | 'ONLINE' | 'ONLINE_UPI';
+    paymentMode: 'CASH' | 'QR';
+    utrNumber?: string;
+    consentAccepted?: boolean;
     patientName?: string;
+    patientPhone?: string;
     patientAge?: number | string;
     patientGender?: string;
     patientClassification?: string;
@@ -151,11 +279,20 @@ export const patientApi = {
   } | FormData) {
     return apiClient.post<{
       appointment: any;
-      razorpayOrderId?: string;
-      razorpayKeyId?: string;
       amount?: number;
       currency?: string;
     }>('/appointments/book', data);
+  },
+
+  async submitPaymentProof(appointmentId: string, formData: FormData) {
+    return apiClient.post<{ appointment: any }>(
+      `/appointments/${appointmentId}/payment-proof`,
+      formData
+    );
+  },
+
+  async cancelPendingAppointment(appointmentId: string) {
+    return apiClient.delete(`/appointments/${appointmentId}/pending`);
   },
 
   async verifyPayment(data: {
@@ -166,11 +303,19 @@ export const patientApi = {
     return apiClient.post<{ appointment: any }>('/appointments/verify-payment', data);
   },
 
-  async rescheduleAppointment(id: string, date: string, timeSlot: string) {
+  async rescheduleAppointment(id: string, appointmentDate: string, timeSlot: string) {
     return apiClient.put<{ appointment: any }>(`/patient/appointments/${id}/reschedule`, {
-      date,
+      appointmentDate,
       timeSlot,
     });
+  },
+
+  getTokenDownloadPath(id: string) {
+    return `/patient/appointments/${id}/token/download`;
+  },
+
+  getPrescriptionDownloadPath(id: string) {
+    return `/patient/appointments/${id}/prescription/download`;
   },
 
   async cancelAppointment(id: string, reason?: string) {
@@ -185,10 +330,13 @@ export const patientApi = {
     );
   },
 
-  async createCareServiceOrder(serviceId: string) {
-    return apiClient.post<{ order: any; razorpayOrderId?: string }>(
-      '/patient/care-services/checkout',
-      { serviceId }
+  async createCareServiceOrder(
+    serviceId: string,
+    payload?: FormData | { paymentMode?: 'QR' | 'CASH'; utrNumber?: string; couponCode?: string; useWalletBalance?: boolean }
+  ) {
+    return apiClient.post<{ order: any; payment?: any }>(
+      `/care-services/${serviceId}/order`,
+      payload || { paymentMode: 'CASH' }
     );
   },
 
@@ -228,11 +376,47 @@ export const doctorApi = {
     return apiClient.put<{ appointment: any }>(`/doctor/appointments/${id}/status`, { status });
   },
 
-  async writePrescription(id: string, prescriptionData: any) {
+  async rescheduleAppointment(id: string, appointmentDate: string, timeSlot: string) {
+    return apiClient.put<{ appointment: any }>(`/doctor/appointments/${id}/reschedule`, {
+      appointmentDate,
+      timeSlot,
+    });
+  },
+
+  async writePrescription(
+    id: string,
+    prescriptionData: {
+      diagnosis: string;
+      symptoms?: string[];
+      items: Array<{
+        name: string;
+        medicineName?: string;
+        dosage?: string;
+        frequency: string;
+        durationDays: number;
+        timing?: string;
+        timeOfDay?: string;
+        specialInstructions?: string;
+      }>;
+      nextFollowUpDate?: string | null;
+      clinicalNotes?: string;
+      investigationsOrdered?: string[];
+      adviceList?: string[];
+      patientName?: string;
+      patientAge?: number | null;
+      patientGender?: string;
+      patientPhone?: string;
+      clinicName?: string;
+    }
+  ) {
     return apiClient.put<{ appointment: any }>(
       `/doctor/appointments/${id}/prescription`,
       prescriptionData
     );
+  },
+
+  getPrescriptionDownloadPath(id: string) {
+    return `/doctor/appointments/${id}/prescription/download`;
   },
 
   async joinVideoCall(appointmentId: string) {
@@ -270,14 +454,27 @@ export const doctorApi = {
   async createArticle(data: {
     title: string;
     category: string;
-    readTime?: string;
+    readTimeMinutes: number;
     excerpt: string;
     content: string;
+    imageUrl?: string;
+    date?: string;
   }) {
     return apiClient.post<{ article: any }>('/doctor/articles', data);
   },
 
-  async updateArticle(id: string, data: any) {
+  async updateArticle(
+    id: string,
+    data: {
+      title?: string;
+      category?: string;
+      readTimeMinutes?: number;
+      excerpt?: string;
+      content?: string;
+      imageUrl?: string;
+      date?: string;
+    }
+  ) {
     return apiClient.put<{ article: any }>(`/doctor/articles/${id}`, data);
   },
 
@@ -318,10 +515,14 @@ export const staffApi = {
     phone: string;
     name: string;
     age?: string | number;
+    gender?: string;
+    medicalConcerns?: string;
     doctorId: string;
+    branchId?: string;
+    appointmentDate?: string;
     timeSlot: string;
     fee?: number;
-    paymentMode?: 'CASH' | 'ONLINE';
+    paymentMode?: 'CASH' | 'QR';
   }) {
     return apiClient.post<{ appointment: any; patient: any }>('/staff/appointments/walkin', data);
   },
@@ -484,16 +685,50 @@ export const branchApi = {
 };
 
 /**
+ * PAYMENT VERIFICATION API SERVICE (QR / UTR PROOF FLOW)
+ */
+export const paymentApi = {
+  async getPendingPayments(branchId?: string) {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    return apiClient.get<{ payments: any[] }>(`/payments/pending${query}`);
+  },
+
+  async verifyPayment(paymentId: string) {
+    return apiClient.post<{ payment: any; appointment?: any; serviceOrder?: any }>(
+      `/payments/${paymentId}/verify`
+    );
+  },
+
+  async rejectPayment(paymentId: string, reason: string) {
+    return apiClient.post<{ payment: any; appointment?: any }>(
+      `/payments/${paymentId}/reject`,
+      { reason }
+    );
+  },
+
+  async getPaymentScreenshot(paymentId: string) {
+    return apiClient.get<{ screenshotUrl: string }>(`/payments/${paymentId}/screenshot`);
+  },
+};
+
+/**
  * REFERRAL API SERVICE
  */
 export const referralApi = {
   async getDashboard() {
     return apiClient.get<{
       referralCode: string;
-      totalReferrals: number;
-      totalEarnings: number;
-      pendingRewards: number;
-      history: any[];
+      successfulReferrals: number;
+      walletBalance: number;
+      activeCoupons: number;
+      coupons: Array<{
+        id?: string;
+        code: string;
+        discountPercent?: number;
+        discountType?: string;
+        expiresAt?: string;
+        isUsed?: boolean;
+      }>;
     }>('/referral/dashboard');
   },
 };

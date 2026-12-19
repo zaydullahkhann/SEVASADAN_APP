@@ -6,6 +6,7 @@ import { typography } from '../../theme/typography';
 import { ConsultationMode } from '../../types';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
+import { useTranslation } from '../../i18n';
 
 interface Step1Props {
   selectedMode: ConsultationMode;
@@ -16,11 +17,13 @@ export const Step1ConsultationMode: React.FC<Step1Props> = ({
   selectedMode,
   onSelectMode,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <View style={styles.container}>
-      <Text style={styles.heading}>Select Consultation Mode</Text>
+      <Text style={styles.heading}>{t('booking.step1Title', 'Select Consultation Mode')}</Text>
       <Text style={styles.subheading}>
-        Choose how you would like to consult our surgical & medical specialists:
+        {t('booking.step1Sub', 'Choose how you would like to consult our specialists:')}
       </Text>
 
       {/* Option 1: In-Clinic Physical Visit */}
@@ -38,11 +41,11 @@ export const Step1ConsultationMode: React.FC<Step1Props> = ({
           </View>
           <View style={styles.headerInfo}>
             <View style={styles.titleRow}>
-              <Text style={styles.optionTitle}>In-Clinic Physical OPD</Text>
-              <Badge label="Live Token System" variant="success" size="sm" />
+              <Text style={styles.optionTitle}>{t('booking.inClinicTitle', 'In-Clinic Physical OPD')}</Text>
+              <Badge label={t('booking.inClinicTag', 'Live Token System')} variant="success" size="sm" />
             </View>
             <Text style={styles.optionTagline}>
-              Visit one of our 4 clinic centers in MP
+              {t('booking.inClinicDesc', 'Visit one of our 4 clinic centers in MP')}
             </Text>
           </View>
           <View
@@ -92,11 +95,11 @@ export const Step1ConsultationMode: React.FC<Step1Props> = ({
           </View>
           <View style={styles.headerInfo}>
             <View style={styles.titleRow}>
-              <Text style={styles.optionTitle}>Virtual Video Consultation</Text>
-              <Badge label="Telemedicine" variant="accent" size="sm" />
+              <Text style={styles.optionTitle}>{t('booking.videoTitle', 'Virtual Video Consultation')}</Text>
+              <Badge label={t('booking.videoTag', 'Telemedicine')} variant="accent" size="sm" />
             </View>
             <Text style={styles.optionTagline}>
-              1-on-1 private video consultation from home
+              {t('booking.videoDesc', '1-on-1 private video consultation from home')}
             </Text>
           </View>
           <View

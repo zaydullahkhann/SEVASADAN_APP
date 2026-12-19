@@ -13,6 +13,7 @@ import { Appointment } from '../../types';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
+import { useTranslation } from '../../i18n';
 
 interface Step6Props {
   appointment: Appointment;
@@ -72,6 +73,7 @@ export const Step6ConfirmationToken: React.FC<Step6Props> = ({
   onJoinVideo,
   onFinish,
 }) => {
+  const { t } = useTranslation();
   const isOnline = appointment.consultationMode === 'ONLINE_VIDEO';
 
   const handleShare = () => {
@@ -142,30 +144,30 @@ export const Step6ConfirmationToken: React.FC<Step6Props> = ({
         <View style={styles.passBody}>
           <View style={styles.passRow}>
             <View style={styles.passCol}>
-              <Text style={styles.colLabel}>PATIENT</Text>
+              <Text style={styles.colLabel}>{t('common.patient', 'PATIENT')}</Text>
               <Text style={styles.colVal}>{appointment.patientName}</Text>
               <Text style={styles.colSub}>
                 {appointment.patientAge} yrs • {appointment.patientGender}
               </Text>
             </View>
             <View style={styles.passColRight}>
-              <Text style={styles.colLabel}>CONSULTANT</Text>
+              <Text style={styles.colLabel}>{t('profile.consultant', 'CONSULTANT')}</Text>
               <Text style={styles.colVal}>{appointment.doctorName}</Text>
-              <Text style={styles.colSub}>Pediatric & Laparoscopic</Text>
+              <Text style={styles.colSub}>{t('common.pediatricLaparoscopic', 'Pediatric & Laparoscopic')}</Text>
             </View>
           </View>
 
           <View style={[styles.passRow, { marginTop: 8 }]}>
             <View style={styles.passCol}>
-              <Text style={styles.colLabel}>APPOINTMENT SLOT</Text>
+              <Text style={styles.colLabel}>{t('common.appointmentSlot', 'APPOINTMENT SLOT')}</Text>
               <Text style={styles.colVal}>
                 {formatAppDate(appointment.date)} • {appointment.timeSlot}
               </Text>
             </View>
             <View style={styles.passColRight}>
-              <Text style={styles.colLabel}>PAYMENT STATUS</Text>
+              <Text style={styles.colLabel}>{t('common.paymentStatus', 'PAYMENT STATUS')}</Text>
               <Badge
-                label={appointment.paymentMethod === 'ONLINE_UPI' ? 'PAID ONLINE (₹400)' : 'PAY AT COUNTER'}
+                label={appointment.paymentMethod === 'ONLINE_UPI' ? t('common.paidOnline', 'PAID ONLINE (₹400)') : t('common.payAtCounter', 'PAY AT COUNTER')}
                 variant={appointment.paymentMethod === 'ONLINE_UPI' ? 'success' : 'warning'}
                 size="sm"
               />
@@ -178,7 +180,7 @@ export const Step6ConfirmationToken: React.FC<Step6Props> = ({
               <Icon name="token" size={28} color={colors.primary} />
             </View>
             <View style={styles.qrInfo}>
-              <Text style={styles.qrCodeTitle}>Official Hospital Digital Token</Text>
+              <Text style={styles.qrCodeTitle}>{t('booking.officialToken', 'Official Hospital Digital Token')}</Text>
               <Text style={styles.qrCodeDesc}>
                 Show this token at Sarangpur/Rajgarh reception counter or scan for chamber entry
               </Text>
@@ -199,7 +201,7 @@ export const Step6ConfirmationToken: React.FC<Step6Props> = ({
       <View style={styles.actionButtons}>
         {isOnline && onJoinVideo && (
           <Button
-            title="Join Video OPD Room Now"
+            title={t('booking.joinRoom', 'Join Video Consultation Room')}
             onPress={onJoinVideo}
             variant="secondary"
             size="md"

@@ -7,6 +7,7 @@ import { ConsultationMode, PaymentMethod } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
+import { useTranslation } from '../../i18n';
 
 interface Step5Props {
   consultationMode: ConsultationMode;
@@ -23,6 +24,7 @@ export const Step5Payment: React.FC<Step5Props> = ({
   paymentMethod,
   onSelectPaymentMethod,
 }) => {
+  const { t } = useTranslation();
   const { doctors, adminBranches } = useApp();
   const isOnline = consultationMode === 'ONLINE_VIDEO';
   const doctor = doctors.find((d) => d.id === doctorId) || doctors[0] || {
@@ -39,7 +41,7 @@ export const Step5Payment: React.FC<Step5Props> = ({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.heading}>Payment & Fee Summary</Text>
+      <Text style={styles.heading}>{t('booking.paymentFeeSummary', 'Payment & Fee Summary')}</Text>
       <Text style={styles.subheading}>
         Review consultation charges and select your preferred payment mode:
       </Text>
@@ -61,14 +63,14 @@ export const Step5Payment: React.FC<Step5Props> = ({
         <View style={styles.billDivider} />
 
         <View style={styles.billRow}>
-          <Text style={styles.billLabel}>Specialist Consultation Fee</Text>
+          <Text style={styles.billLabel}>{t('booking.specialistFee', 'Specialist Consultation Fee')}</Text>
           <Text style={styles.billValue}>₹{fee}.00</Text>
         </View>
 
         <View style={styles.billRow}>
           <View style={styles.freeLabelRow}>
-            <Text style={styles.billLabel}>Digital Token & OPD Registration</Text>
-            <Badge label="FREE" variant="success" size="sm" />
+            <Text style={styles.billLabel}>{t('booking.tokenRegistration', 'Digital Token & OPD Registration')}</Text>
+            <Badge label={t('booking.freeFee', 'FREE (₹0)')} variant="success" size="sm" />
           </View>
           <Text style={styles.billStrikethrough}>₹50.00</Text>
         </View>
@@ -76,39 +78,39 @@ export const Step5Payment: React.FC<Step5Props> = ({
         <View style={styles.billDivider} />
 
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total Payable</Text>
+          <Text style={styles.totalLabel}>{t('booking.totalAmount', 'Total Payable')}</Text>
           <Text style={styles.totalAmount}>₹{fee}.00</Text>
         </View>
       </View>
 
       {/* Payment Modes */}
-      <Text style={styles.paymentModeTitle}>Select Payment Method</Text>
+      <Text style={styles.paymentModeTitle}>{t('booking.step5Title', 'Select Payment Method')}</Text>
 
-      {/* Option 1: Online UPI / Razorpay */}
+      {/* Option 1: Hospital UPI QR Code */}
       <TouchableOpacity
         activeOpacity={0.8}
-        onPress={() => onSelectPaymentMethod('ONLINE_UPI')}
+        onPress={() => onSelectPaymentMethod('QR')}
         style={[
           styles.payMethodCard,
-          paymentMethod === 'ONLINE_UPI' && styles.payMethodCardSelected,
+          (paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && styles.payMethodCardSelected,
         ]}
       >
         <View style={styles.payMethodLeft}>
           <View
             style={[
               styles.methodIconBox,
-              paymentMethod === 'ONLINE_UPI' && styles.methodIconBoxSelected,
+              (paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && styles.methodIconBoxSelected,
             ]}
           >
             <Icon name="receipt" size={16} color={colors.primary} />
           </View>
           <View>
             <View style={styles.payNameRow}>
-              <Text style={styles.payMethodName}>Online UPI / QR / Cards</Text>
-              <Badge label="Instant Pass" variant="success" size="sm" />
+              <Text style={styles.payMethodName}>{t('booking.payViaQr', 'Pay via UPI QR Code')}</Text>
+              <Badge label="PhonePe / UPI" variant="success" size="sm" />
             </View>
             <Text style={styles.payMethodDesc}>
-              Google Pay, PhonePe, Paytm, BHIM UPI or Cards
+              Scan QR, pay via PhonePe / GPay / Paytm & upload UTR proof
             </Text>
           </View>
         </View>
@@ -116,10 +118,10 @@ export const Step5Payment: React.FC<Step5Props> = ({
         <View
           style={[
             styles.radio,
-            paymentMethod === 'ONLINE_UPI' && styles.radioSelected,
+            (paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && styles.radioSelected,
           ]}
         >
-          {paymentMethod === 'ONLINE_UPI' && <View style={styles.radioInner} />}
+          {(paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && <View style={styles.radioInner} />}
         </View>
       </TouchableOpacity>
 
@@ -145,7 +147,7 @@ export const Step5Payment: React.FC<Step5Props> = ({
             <View>
               <View style={styles.payNameRow}>
                 <Text style={styles.payMethodName}>
-                  Pay at Clinic OPD Counter
+                  {t('booking.payAtCounter', 'Pay at Clinic OPD Counter')}
                 </Text>
                 <Badge label="Cash / Desk UPI" variant="neutral" size="sm" />
               </View>

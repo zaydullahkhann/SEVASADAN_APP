@@ -10,6 +10,9 @@ import {
   Share,
   RefreshControl,
   ActivityIndicator,
+  Image,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
@@ -20,7 +23,10 @@ import { DoctorAvatar } from '../components/common/DoctorAvatar';
 import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
-import { referralApi } from '../services/api';
+import { referralApi, patientApi } from '../services/api';
+import { LanguageSettingsCard } from '../components/common/LanguageSettingsCard';
+import { DoctorAwardsGrid } from '../components/common/DoctorAwardsGrid';
+import { useTranslation } from '../i18n';
 
 export const ProfileScreen: React.FC = () => {
   const {
@@ -39,9 +45,13 @@ export const ProfileScreen: React.FC = () => {
     openWalkInModal,
     openBookingModal,
     logout,
+    openAboutDoctorModal,
     isRefreshing,
     refreshAll,
+    updateAuthUserProfile,
   } = useApp();
+
+  const { t } = useTranslation();
 
   const currentDoctor =
     doctors.find((d) => d.id === activeDoctorId) || doctors[0] || {
@@ -68,36 +78,94 @@ export const ProfileScreen: React.FC = () => {
 
   const [referralData, setReferralData] = useState<{
     referralCode: string;
-    totalReferrals: number;
-    totalEarnings: number;
-    pendingRewards: number;
+    successfulReferrals: number;
+    walletBalance: number;
+    activeCoupons: number;
+    coupons: Array<{ code: string; discountPercent?: number; isUsed?: boolean }>;
   }>({
-    referralCode: `SEVA-PATIENT-${authUser?.phone ? authUser.phone.slice(-2) : '97'}`,
-    totalReferrals: 0,
-    totalEarnings: 0,
-    pendingRewards: 0,
+    referralCode: authUser?.referralCode || `SEVA-PATIENT-${authUser?.phone ? authUser.phone.slice(-2) : '97'}`,
+    successfulReferrals: 0,
+    walletBalance: authUser?.walletBalance ?? 0,
+    activeCoupons: 0,
+    coupons: [],
   });
 
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [editName, setEditName] = useState(authUser?.name || '');
+  const [editPhone, setEditPhone] = useState(authUser?.phone || '');
+  const [editAge, setEditAge] = useState(authUser?.age ? String(authUser.age) : '');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
   useEffect(() => {
+    if (activeRole !== 'PATIENT') return;
     referralApi
       .getDashboard()
       .then((res) => {
         if (res) {
           setReferralData({
-            referralCode: res.referralCode || `SEVA-PATIENT-${authUser?.phone ? authUser.phone.slice(-2) : '97'}`,
-            totalReferrals: res.totalReferrals ?? 0,
-            totalEarnings: res.totalEarnings ?? 0,
-            pendingRewards: res.pendingRewards ?? 0,
+            referralCode:
+              res.referralCode ||
+              authUser?.referralCode ||
+              `SEVA-PATIENT-${authUser?.phone ? authUser.phone.slice(-2) : '97'}`,
+            successfulReferrals: res.successfulReferrals ?? 0,
+            walletBalance: res.walletBalance ?? 0,
+            activeCoupons: res.activeCoupons ?? 0,
+            coupons: Array.isArray(res.coupons) ? res.coupons : [],
           });
         }
       })
       .catch(() => {});
-  }, [authUser]);
+  }, [activeRole, authUser?.id, authUser?.phone, authUser?.referralCode, authUser?.walletBalance]);
+
+  const openEditProfile = () => {
+    setEditName(authUser?.name || '');
+    setEditPhone(authUser?.phone || '');
+    setEditAge(authUser?.age ? String(authUser.age) : '');
+    setIsEditProfileOpen(true);
+  };
+
+  const handleSaveProfile = async () => {
+    const trimmedName = editName.trim();
+    const cleanPhone = editPhone.replace(/\D/g, '').slice(-10);
+    const parsedAge = editAge.trim() ? parseInt(editAge.trim(), 10) : undefined;
+    if (trimmedName.length < 2) {
+      Alert.alert('Invalid Name', 'Please enter at least 2 characters for your full name.');
+      return;
+    }
+    if (cleanPhone && cleanPhone.length !== 10) {
+      Alert.alert('Invalid Mobile', 'Mobile number must be 10 digits.');
+      return;
+    }
+    if (parsedAge !== undefined && (isNaN(parsedAge) || parsedAge < 1 || parsedAge > 120)) {
+      Alert.alert('Invalid Age', 'Age must be between 1 and 120.');
+      return;
+    }
+    setIsSavingProfile(true);
+    try {
+      const res = await patientApi.updateProfile({
+        name: trimmedName,
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        ...(parsedAge !== undefined ? { age: parsedAge } : {}),
+      });
+      const updated = (res as any)?.user || (res as any)?.data?.user;
+      await updateAuthUserProfile({
+        name: updated?.name || trimmedName,
+        phone: updated?.phone || cleanPhone || authUser?.phone,
+        age: typeof updated?.age === 'number' ? updated.age : parsedAge,
+      });
+      setIsEditProfileOpen(false);
+      Alert.alert('Profile Updated', 'Your patient profile has been updated.');
+    } catch (err: any) {
+      Alert.alert('Update Failed', err?.message || 'Unable to update profile right now.');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   const handleCopyReferralCode = () => {
     Alert.alert(
-      'Referral Code Copied! 📋',
-      `Your code: ${referralData.referralCode}\n\nCopied to clipboard. Share with your friends & family!`
+      t('profile.referralCopiedTitle', 'Referral Code Copied! 📋'),
+      `${t('profile.referralCode', 'Your Referral Code')}: ${referralData.referralCode}\n\n${t('profile.referralCopiedMsg', 'Your unique patient referral code has been copied to clipboard.')}`
     );
   };
 
@@ -106,7 +174,7 @@ export const ProfileScreen: React.FC = () => {
     Share.share({
       message: `Join me on Janseva Arogyam! Use my referral code ${referralData.referralCode} to get instant discounts on doctor consultations & lab tests: ${inviteLink}`,
     }).catch(() => {
-      Alert.alert('Invite Link Copied! 🔗', inviteLink);
+      Alert.alert(t('profile.inviteCopiedTitle', 'Invite Link Copied! 🔗'), inviteLink);
     });
   };
 
@@ -132,9 +200,9 @@ export const ProfileScreen: React.FC = () => {
   const deskQueue = queueStatuses[activeDeskBranchId || 'sarangpur'];
 
   const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: logout },
+    Alert.alert(t('profile.signOutTitle', 'Sign Out'), t('profile.signOutConfirm', 'Are you sure you want to sign out?'), [
+      { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+      { text: t('common.signOut', 'Sign Out'), style: 'destructive', onPress: logout },
     ]);
   };
 
@@ -161,7 +229,7 @@ export const ProfileScreen: React.FC = () => {
             <View style={styles.profileDetails}>
               <View style={styles.nameRow}>
                 <Text style={styles.patientName}>{currentDoctor.name || 'Dr. Syed'}</Text>
-                <Badge label="Consultant" variant="primary" size="sm" />
+                <Badge label={t('profile.consultant', 'Consultant')} variant="primary" size="sm" />
               </View>
               <Text style={styles.docSpecialtyText}>
                 {currentDoctor.specialization || 'Consultant Specialist'}
@@ -178,7 +246,7 @@ export const ProfileScreen: React.FC = () => {
 
         {/* OPD Schedule & Centers */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>OPD Schedule & Consultation Details</Text>
+          <Text style={styles.sectionTitle}>{t('profile.opdScheduleDetails', 'OPD Schedule & Consultation Details')}</Text>
         </View>
 
         <CompactCard style={styles.infoCard}>
@@ -188,8 +256,8 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="clock" size={14} color={colors.primary} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>In-Clinic OPD Hours</Text>
-                <Text style={styles.detailValue}>Mon – Sat: 09:00 AM – 02:00 PM</Text>
+                <Text style={styles.detailLabel}>{t('profile.inClinicOpdHours', 'In-Clinic OPD Hours')}</Text>
+                <Text style={styles.detailValue}>{t('profile.monSatHours', 'Mon – Sat: 09:00 AM – 02:00 PM')}</Text>
               </View>
             </View>
 
@@ -198,8 +266,8 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="video" size={14} color="#0F766E" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Telemedicine Video OPD</Text>
-                <Text style={styles.detailValue}>Daily: 06:00 PM – 08:30 PM</Text>
+                <Text style={styles.detailLabel}>{t('profile.telemedicineVideoOpd', 'Telemedicine Video OPD')}</Text>
+                <Text style={styles.detailValue}>{t('profile.dailyVideoHours', 'Daily: 06:00 PM – 08:30 PM')}</Text>
               </View>
             </View>
 
@@ -208,7 +276,7 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="hospital" size={14} color="#059669" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Hospital Network Branches</Text>
+                <Text style={styles.detailLabel}>{t('profile.networkBranches', 'Hospital Network Branches')}</Text>
                 <Text style={styles.detailValue}>Sarangpur, Shujalpur & Rajgarh</Text>
               </View>
             </View>
@@ -218,16 +286,56 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="receipt" size={14} color="#D97706" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Consultation Fee</Text>
+                <Text style={styles.detailLabel}>{t('profile.consultationFee', 'Consultation Fee')}</Text>
                 <Text style={styles.detailValue}>₹400 (In-Clinic) • ₹500 (Video OPD)</Text>
               </View>
             </View>
           </View>
         </CompactCard>
 
+        {/* About Dr. Ankur Deshwali & Janseva Arogyam Hospital Card */}
+      <TouchableOpacity
+        style={styles.aboutDoctorProfileCard}
+        onPress={openAboutDoctorModal}
+        activeOpacity={0.88}
+      >
+        <View style={styles.aboutDoctorRow}>
+          <View style={styles.aboutDoctorThumbBox}>
+            <Image
+              source={require('../images/Dr_Ankur-BFB1qY0S.webp')}
+              style={styles.aboutDoctorThumb}
+              resizeMode="cover"
+            />
+            <View style={styles.aboutDoctorCheckDot}>
+              <Icon name="check" size={10} color="#FFFFFF" />
+            </View>
+          </View>
+          <View style={styles.aboutDoctorInfoCol}>
+            <View style={styles.aboutDoctorTitleRow}>
+              <Text style={styles.aboutDoctorName}>Dr. Ankur Deshwali</Text>
+              <Badge label="Chief Surgeon" variant="primary" size="sm" />
+            </View>
+            <Text style={styles.aboutDoctorRoleText}>
+              Founder • MBBS, MS, MCh (Pediatric Surgery)
+            </Text>
+            <Text style={styles.aboutDoctorSubText}>
+              Class-I Gazetted • 3× MPPSC • Tap to read story & mission ›
+            </Text>
+          </View>
+        </View>
+
+        {/* 2-2 Grid of Key Honors */}
+        <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+          <DoctorAwardsGrid showSectionTitle={false} />
+        </View>
+      </TouchableOpacity>
+
+      {/* App Settings & Language Switcher */}
+        <LanguageSettingsCard style={{ marginTop: 14 }} />
+
         {/* Sign Out Button */}
         <Button
-          title="Sign Out Doctor Account"
+          title={t('profile.signOutDoctor', 'Sign Out Doctor Account')}
           onPress={handleSignOut}
           variant="outline"
           size="md"
@@ -286,7 +394,7 @@ export const ProfileScreen: React.FC = () => {
                 <Text style={styles.patientName}>
                   {authUser?.name || 'Ayan (Reception Desk)'}
                 </Text>
-                <Badge label="Front Desk" variant="accent" size="sm" />
+                <Badge label={t('profile.frontDesk', 'Front Desk')} variant="accent" size="sm" />
               </View>
               <Text style={styles.docSpecialtyText}>
                 {(authUser as any)?.roleTitle || 'OPD Reception & Token Counter'}
@@ -305,26 +413,26 @@ export const ProfileScreen: React.FC = () => {
               <Text style={styles.statNumber}>
                 {deskQueue?.totalIssuedToday ?? (appointments.length || 28)}
               </Text>
-              <Text style={styles.statLabel}>Tokens Issued</Text>
+              <Text style={styles.statLabel}>{t('profile.tokensIssued', 'Tokens Issued')}</Text>
             </View>
             <View style={styles.statSep} />
             <View style={styles.statItem}>
               <Text style={[styles.statNumber, { color: colors.secondaryDark }]}>
                 ₹{deskRegister?.cashCollected ?? 6400}
               </Text>
-              <Text style={styles.statLabel}>Cash Collected</Text>
+              <Text style={styles.statLabel}>{t('profile.cashCollected', 'Cash Collected')}</Text>
             </View>
             <View style={styles.statSep} />
             <View style={styles.statItem}>
-              <Text style={styles.statNumber}>Active</Text>
-              <Text style={styles.statLabel}>Counter 1</Text>
+              <Text style={styles.statNumber}>{t('common.active', 'Active')}</Text>
+              <Text style={styles.statLabel}>{t('profile.counter', 'Counter')} 1</Text>
             </View>
           </View>
         </CompactCard>
 
         {/* Shift & Counter Details */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Shift & Counter Details</Text>
+          <Text style={styles.sectionTitle}>{t('profile.shiftDetails', 'Shift & Counter Details')}</Text>
         </View>
 
         <CompactCard style={styles.infoCard}>
@@ -334,8 +442,8 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="clock" size={14} color={colors.primary} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Reception Shift Hours</Text>
-                <Text style={styles.detailValue}>General OPD Shift: 08:30 AM – 05:00 PM</Text>
+                <Text style={styles.detailLabel}>{t('profile.receptionShiftHours', 'Reception Shift Hours')}</Text>
+                <Text style={styles.detailValue}>{t('profile.generalOpdShift', 'General OPD Shift: 08:30 AM – 05:00 PM')}</Text>
               </View>
             </View>
 
@@ -344,7 +452,7 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="hospital" size={14} color="#059669" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Assigned Branch Center</Text>
+                <Text style={styles.detailLabel}>{t('profile.assignedBranchCenter', 'Assigned Branch Center')}</Text>
                 <Text style={styles.detailValue}>
                   {currentBranch.name || 'Sarangpur Main Branch'} • Counter 01
                 </Text>
@@ -357,7 +465,7 @@ export const ProfileScreen: React.FC = () => {
                   <Icon name="phone" size={14} color="#2563EB" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.detailLabel}>Registered Phone Number</Text>
+                  <Text style={styles.detailLabel}>{t('profile.registeredPhone', 'Registered Phone Number')}</Text>
                   <Text style={styles.detailValue}>+91 {authUser.phone}</Text>
                 </View>
               </View>
@@ -368,7 +476,7 @@ export const ProfileScreen: React.FC = () => {
                 <Icon name="user-check" size={14} color="#D97706" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Portal Access Role</Text>
+                <Text style={styles.detailLabel}>{t('profile.portalAccessRole', 'Portal Access Role')}</Text>
                 <Text style={styles.detailValue}>
                   {activeRole === 'FRONT_DESK'
                     ? 'Front Desk Staff Operator & Cashier'
@@ -379,9 +487,49 @@ export const ProfileScreen: React.FC = () => {
           </View>
         </CompactCard>
 
+        {/* About Dr. Ankur Deshwali & Janseva Arogyam Hospital Card */}
+      <TouchableOpacity
+        style={styles.aboutDoctorProfileCard}
+        onPress={openAboutDoctorModal}
+        activeOpacity={0.88}
+      >
+        <View style={styles.aboutDoctorRow}>
+          <View style={styles.aboutDoctorThumbBox}>
+            <Image
+              source={require('../images/Dr_Ankur-BFB1qY0S.webp')}
+              style={styles.aboutDoctorThumb}
+              resizeMode="cover"
+            />
+            <View style={styles.aboutDoctorCheckDot}>
+              <Icon name="check" size={10} color="#FFFFFF" />
+            </View>
+          </View>
+          <View style={styles.aboutDoctorInfoCol}>
+            <View style={styles.aboutDoctorTitleRow}>
+              <Text style={styles.aboutDoctorName}>Dr. Ankur Deshwali</Text>
+              <Badge label="Chief Surgeon" variant="primary" size="sm" />
+            </View>
+            <Text style={styles.aboutDoctorRoleText}>
+              Founder • MBBS, MS, MCh (Pediatric Surgery)
+            </Text>
+            <Text style={styles.aboutDoctorSubText}>
+              Class-I Gazetted • 3× MPPSC • Tap to read story & mission ›
+            </Text>
+          </View>
+        </View>
+
+        {/* 2-2 Grid of Key Honors */}
+        <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+          <DoctorAwardsGrid showSectionTitle={false} />
+        </View>
+      </TouchableOpacity>
+
+      {/* App Settings & Language Switcher */}
+        <LanguageSettingsCard style={{ marginTop: 14 }} />
+
         {/* Logout */}
         <Button
-          title="Sign Out Front Desk Account"
+          title={t('profile.signOutStaff', 'Sign Out Front Desk Account')}
           onPress={handleSignOut}
           variant="outline"
           size="md"
@@ -424,7 +572,7 @@ export const ProfileScreen: React.FC = () => {
             <View style={styles.profileDetails}>
               <View style={styles.nameRow}>
                 <Text style={styles.patientName}>{authUser?.name || 'Hospital Administration'}</Text>
-                <Badge label="Super Admin" variant="primary" size="sm" />
+                <Badge label={t('profile.superAdmin', 'Super Admin')} variant="primary" size="sm" />
               </View>
               <Text style={styles.docSpecialtyText}>
                 Executive Medical Network Controller
@@ -441,24 +589,24 @@ export const ProfileScreen: React.FC = () => {
           <View style={styles.statsBar}>
             <View style={styles.statItem}>
               <Text style={styles.statNumber}>4</Text>
-              <Text style={styles.statLabel}>Centers</Text>
+              <Text style={styles.statLabel}>{t('profile.centers', 'Centers')}</Text>
             </View>
             <View style={styles.statSep} />
             <View style={styles.statItem}>
               <Text style={styles.statNumber}>{doctors.length}</Text>
-              <Text style={styles.statLabel}>Doctors</Text>
+              <Text style={styles.statLabel}>{t('profile.doctors', 'Doctors')}</Text>
             </View>
             <View style={styles.statSep} />
             <View style={styles.statItem}>
               <Text style={styles.statNumber}>{appointments.length}</Text>
-              <Text style={styles.statLabel}>Total OPDs</Text>
+              <Text style={styles.statLabel}>{t('profile.totalOpds', 'Total OPDs')}</Text>
             </View>
           </View>
         </CompactCard>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Hospital Compliance & Systems</Text>
-          <Text style={styles.sectionSub}>Network architecture and tele-OPD infrastructure</Text>
+          <Text style={styles.sectionTitle}>{t('profile.hospitalCompliance', 'Hospital Compliance & Systems')}</Text>
+          <Text style={styles.sectionSub}>{t('profile.complianceSub', 'Network architecture and tele-OPD infrastructure')}</Text>
         </View>
 
         <CompactCard style={styles.infoCard}>
@@ -467,15 +615,55 @@ export const ProfileScreen: React.FC = () => {
             Centralized hospital administration for Sarangpur, Shujalpur, Rajgarh, and Biaora OPD branches. Telemedicine integration secured via LiveKit WebRTC Cloud.
           </Text>
           <View style={styles.accreditRow}>
-            <Badge label="NMC Certified" variant="success" size="sm" />
-            <Badge label="ISO 9001:2015" variant="accent" size="sm" />
-            <Badge label="LiveKit Cloud Tele-OPD" variant="primary" size="sm" />
+            <Badge label={t('profile.nmcCertified', 'NMC Certified')} variant="success" size="sm" />
+            <Badge label={t('profile.isoCertified', 'ISO 9001:2015')} variant="accent" size="sm" />
+            <Badge label={t('profile.teleOpdCertified', 'LiveKit Cloud Tele-OPD')} variant="primary" size="sm" />
           </View>
         </CompactCard>
 
+        {/* About Dr. Ankur Deshwali & Janseva Arogyam Hospital Card */}
+      <TouchableOpacity
+        style={styles.aboutDoctorProfileCard}
+        onPress={openAboutDoctorModal}
+        activeOpacity={0.88}
+      >
+        <View style={styles.aboutDoctorRow}>
+          <View style={styles.aboutDoctorThumbBox}>
+            <Image
+              source={require('../images/Dr_Ankur-BFB1qY0S.webp')}
+              style={styles.aboutDoctorThumb}
+              resizeMode="cover"
+            />
+            <View style={styles.aboutDoctorCheckDot}>
+              <Icon name="check" size={10} color="#FFFFFF" />
+            </View>
+          </View>
+          <View style={styles.aboutDoctorInfoCol}>
+            <View style={styles.aboutDoctorTitleRow}>
+              <Text style={styles.aboutDoctorName}>Dr. Ankur Deshwali</Text>
+              <Badge label="Chief Surgeon" variant="primary" size="sm" />
+            </View>
+            <Text style={styles.aboutDoctorRoleText}>
+              Founder • MBBS, MS, MCh (Pediatric Surgery)
+            </Text>
+            <Text style={styles.aboutDoctorSubText}>
+              Class-I Gazetted • 3× MPPSC • Tap to read story & mission ›
+            </Text>
+          </View>
+        </View>
+
+        {/* 2-2 Grid of Key Honors */}
+        <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+          <DoctorAwardsGrid showSectionTitle={false} />
+        </View>
+      </TouchableOpacity>
+
+      {/* App Settings & Language Switcher */}
+        <LanguageSettingsCard style={{ marginTop: 14 }} />
+
         {/* Logout */}
         <Button
-          title="Sign Out Admin Account"
+          title={t('profile.signOutAdmin', 'Sign Out Admin Account')}
           onPress={handleSignOut}
           variant="outline"
           size="md"
@@ -518,31 +706,42 @@ export const ProfileScreen: React.FC = () => {
           <View style={styles.profileDetails}>
             <View style={styles.nameRow}>
               <Text style={styles.patientName}>{authUser?.name || 'Patient'}</Text>
-              <Badge label="UHID Active" variant="success" size="sm" />
+              <Badge label={authUser?.patientId || t('profile.uhidActive', 'UHID Active')} variant="success" size="sm" />
             </View>
             {authUser?.phone ? (
               <Text style={styles.patientPhone}>+91 {authUser.phone}</Text>
+            ) : null}
+            {authUser?.age ? (
+              <Text style={styles.patientMeta}>Age: {authUser.age} yrs</Text>
             ) : null}
             {authUser?.email ? (
               <Text style={styles.patientMeta}>{authUser.email}</Text>
             ) : null}
           </View>
+          <TouchableOpacity
+            onPress={openEditProfile}
+            style={styles.editProfileBtn}
+            activeOpacity={0.8}
+          >
+            <Icon name="edit" size={13} color={colors.primary} />
+            <Text style={styles.editProfileBtnText}>Edit</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.statsBar}>
           <View style={styles.statItem}>
             <Text style={styles.statNumber}>{userAppointments.length}</Text>
-            <Text style={styles.statLabel}>Visits</Text>
+            <Text style={styles.statLabel}>{t('profile.visits', 'Visits')}</Text>
           </View>
           <View style={styles.statSep} />
           <View style={styles.statItem}>
             <Text style={styles.statNumber}>{userPrescriptions.length}</Text>
-            <Text style={styles.statLabel}>Prescriptions</Text>
+            <Text style={styles.statLabel}>{t('profile.prescriptions', 'Prescriptions')}</Text>
           </View>
           <View style={styles.statSep} />
           <View style={styles.statItem}>
-            <Text style={styles.statNumber}>Active</Text>
-            <Text style={styles.statLabel}>UHID Profile</Text>
+            <Text style={styles.statNumber}>{t('common.active', 'Active')}</Text>
+            <Text style={styles.statLabel}>{t('profile.uhidProfile', 'UHID Profile')}</Text>
           </View>
         </View>
       </CompactCard>
@@ -555,8 +754,8 @@ export const ProfileScreen: React.FC = () => {
             <Icon name="gift" size={20} color="#0D9488" />
           </View>
           <View style={styles.refCardHeaderTextWrap}>
-            <Text style={styles.refCardTitle}>Your Referral Code</Text>
-            <Text style={styles.refCardSub}>Share code with patients, friends & family</Text>
+            <Text style={styles.refCardTitle}>{t('profile.referralCardTitle', 'Your Referral Code')}</Text>
+            <Text style={styles.refCardSub}>{t('profile.referralCardSub', 'Share code with patients, friends & family')}</Text>
           </View>
         </View>
 
@@ -569,7 +768,7 @@ export const ProfileScreen: React.FC = () => {
             activeOpacity={0.8}
           >
             <Icon name="copy" size={13} color="#0F172A" />
-            <Text style={styles.refCopyCodeBtnText}>Copy Code</Text>
+            <Text style={styles.refCopyCodeBtnText}>{t('profile.copyCode', 'Copy Code')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -580,7 +779,7 @@ export const ProfileScreen: React.FC = () => {
           activeOpacity={0.85}
         >
           <Icon name="share" size={14} color={colors.white} />
-          <Text style={styles.refInviteLinkBtnText}>Copy Invite Link</Text>
+          <Text style={styles.refInviteLinkBtnText}>{t('profile.copyInviteLink', 'Copy Invite Link')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -591,8 +790,8 @@ export const ProfileScreen: React.FC = () => {
           <View style={[styles.refStatIconWrap, styles.refStatIconGreen]}>
             <Icon name="users" size={16} color="#059669" />
           </View>
-          <Text style={styles.refStatLabel}>REFERRALS</Text>
-          <Text style={styles.refStatVal}>{referralData.totalReferrals}</Text>
+          <Text style={styles.refStatLabel}>{t('profile.referrals', 'REFERRALS')}</Text>
+          <Text style={styles.refStatVal}>{referralData.successfulReferrals}</Text>
         </View>
 
         {/* Wallet Balance Card */}
@@ -600,8 +799,8 @@ export const ProfileScreen: React.FC = () => {
           <View style={[styles.refStatIconWrap, styles.refStatIconYellow]}>
             <Icon name="token" size={16} color="#D97706" />
           </View>
-          <Text style={styles.refStatLabel}>WALLET BALANCE</Text>
-          <Text style={styles.refStatVal}>₹{referralData.totalEarnings}</Text>
+          <Text style={styles.refStatLabel}>{t('profile.walletBalance', 'WALLET BALANCE')}</Text>
+          <Text style={styles.refStatVal}>₹{referralData.walletBalance}</Text>
         </View>
 
         {/* Active Coupons Card */}
@@ -609,52 +808,174 @@ export const ProfileScreen: React.FC = () => {
           <View style={[styles.refStatIconWrap, styles.refStatIconBlue]}>
             <Icon name="gift" size={16} color="#0284C7" />
           </View>
-          <Text style={styles.refStatLabel}>ACTIVE COUPONS</Text>
-          <Text style={styles.refStatVal}>{referralData.pendingRewards}</Text>
+          <Text style={styles.refStatLabel}>{t('profile.activeCoupons', 'ACTIVE COUPONS')}</Text>
+          <Text style={styles.refStatVal}>{referralData.activeCoupons}</Text>
         </View>
       </View>
 
+      {referralData.coupons.filter((c) => !c.isUsed).length > 0 && (
+        <CompactCard style={styles.couponListCard}>
+          <Text style={styles.couponListTitle}>Your Active Discount Coupons</Text>
+          <View style={styles.couponRow}>
+            {referralData.coupons
+              .filter((c) => !c.isUsed)
+              .map((c) => (
+                <TouchableOpacity
+                  key={c.code}
+                  style={styles.couponPill}
+                  onPress={() =>
+                    Alert.alert('Coupon Code', `Use code ${c.code} during consultation or care-service checkout.`)
+                  }
+                >
+                  <Text style={styles.couponPillCode}>{c.code}</Text>
+                  {c.discountPercent ? (
+                    <Text style={styles.couponPillSub}>{c.discountPercent}% OFF</Text>
+                  ) : null}
+                </TouchableOpacity>
+              ))}
+          </View>
+        </CompactCard>
+      )}
+
       {/* 3. "HOW IT WORKS" Section */}
       <View style={styles.refHowItWorksCard}>
-        <Text style={styles.refHowTag}>HOW IT WORKS</Text>
-        <Text style={styles.refHowTitle}>3 Simple Steps to Earn Rewards</Text>
+        <Text style={styles.refHowTag}>{t('profile.howItWorks', 'HOW IT WORKS')}</Text>
+        <Text style={styles.refHowTitle}>{t('profile.howItWorksTitle', '3 Simple Steps to Earn Rewards')}</Text>
         <Text style={styles.refHowSubtitle}>
-          Helping your loved ones access quality healthcare gets rewarded instantly.
+          {t('profile.howItWorksSub', 'Helping your loved ones access quality healthcare gets rewarded instantly.')}
         </Text>
 
         <View style={styles.refStepsList}>
           {/* Step 01 */}
           <View style={styles.refStepCard}>
             <Text style={styles.refStepNum}>01</Text>
-            <Text style={styles.refStepTitle}>Share Your Code</Text>
+            <Text style={styles.refStepTitle}>{t('profile.step1Title', 'Share Your Code')}</Text>
             <Text style={styles.refStepDesc}>
-              Send your unique referral code or invite link to friends & family.
+              {t('profile.step1Desc', 'Send your unique referral code or invite link to friends & family.')}
             </Text>
           </View>
 
           {/* Step 02 */}
           <View style={styles.refStepCard}>
             <Text style={styles.refStepNum}>02</Text>
-            <Text style={styles.refStepTitle}>Friend Books Consultation</Text>
+            <Text style={styles.refStepTitle}>{t('profile.step2Title', 'Friend Books Consultation')}</Text>
             <Text style={styles.refStepDesc}>
-              They book an OPD token or online video consultation at any branch.
+              {t('profile.step2Desc', 'They book an OPD token or online video consultation at any branch.')}
             </Text>
           </View>
 
           {/* Step 03 */}
           <View style={styles.refStepCard}>
             <Text style={styles.refStepNum}>03</Text>
-            <Text style={styles.refStepTitle}>Earn Cash & Discount Rewards</Text>
+            <Text style={styles.refStepTitle}>{t('profile.step3Title', 'Earn Cash & Discount Rewards')}</Text>
             <Text style={styles.refStepDesc}>
-              Instant wallet cashback & care coupons credited directly to your profile.
+              {t('profile.step3Desc', 'Instant wallet cashback & care coupons credited directly to your profile.')}
             </Text>
           </View>
         </View>
       </View>
 
+      {/* About Dr. Ankur Deshwali & Janseva Arogyam Hospital Card */}
+      <TouchableOpacity
+        style={styles.aboutDoctorProfileCard}
+        onPress={openAboutDoctorModal}
+        activeOpacity={0.88}
+      >
+        <View style={styles.aboutDoctorRow}>
+          <View style={styles.aboutDoctorThumbBox}>
+            <Image
+              source={require('../images/Dr_Ankur-BFB1qY0S.webp')}
+              style={styles.aboutDoctorThumb}
+              resizeMode="cover"
+            />
+            <View style={styles.aboutDoctorCheckDot}>
+              <Icon name="check" size={10} color="#FFFFFF" />
+            </View>
+          </View>
+          <View style={styles.aboutDoctorInfoCol}>
+            <View style={styles.aboutDoctorTitleRow}>
+              <Text style={styles.aboutDoctorName}>Dr. Ankur Deshwali</Text>
+              <Badge label="Chief Surgeon" variant="primary" size="sm" />
+            </View>
+            <Text style={styles.aboutDoctorRoleText}>
+              Founder • MBBS, MS, MCh (Pediatric Surgery)
+            </Text>
+            <Text style={styles.aboutDoctorSubText}>
+              Class-I Gazetted • 3× MPPSC • Tap to read story & mission ›
+            </Text>
+          </View>
+        </View>
+
+        {/* 2-2 Grid of Key Honors */}
+        <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+          <DoctorAwardsGrid showSectionTitle={false} />
+        </View>
+      </TouchableOpacity>
+
+      {/* App Settings & Language Switcher */}
+      <LanguageSettingsCard style={{ marginTop: 14 }} />
+
+      {/* Edit Profile Modal */}
+      <Modal
+        visible={isEditProfileOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsEditProfileOpen(false)}
+      >
+        <View style={styles.editModalBackdrop}>
+          <View style={styles.editModalBox}>
+            <Text style={styles.editModalTitle}>Edit Patient Profile</Text>
+            <Text style={styles.editFieldLabel}>Full Name *</Text>
+            <TextInput
+              value={editName}
+              onChangeText={setEditName}
+              style={styles.editInput}
+              placeholder="Enter full name"
+              placeholderTextColor="#64748B"
+            />
+            <Text style={styles.editFieldLabel}>Mobile Number (10 digits)</Text>
+            <TextInput
+              value={editPhone}
+              onChangeText={setEditPhone}
+              style={styles.editInput}
+              keyboardType="phone-pad"
+              maxLength={10}
+              placeholder="10-digit mobile"
+              placeholderTextColor="#64748B"
+            />
+            <Text style={styles.editFieldLabel}>Age (Years)</Text>
+            <TextInput
+              value={editAge}
+              onChangeText={setEditAge}
+              style={styles.editInput}
+              keyboardType="numeric"
+              maxLength={3}
+              placeholder="e.g. 28"
+              placeholderTextColor="#64748B"
+            />
+            <View style={styles.editModalActions}>
+              <Button
+                title="Cancel"
+                onPress={() => setIsEditProfileOpen(false)}
+                variant="outline"
+                size="sm"
+                style={{ flex: 1 }}
+              />
+              <Button
+                title={isSavingProfile ? 'Saving...' : 'Save Changes'}
+                onPress={handleSaveProfile}
+                disabled={isSavingProfile}
+                size="sm"
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Logout Action Button */}
       <Button
-        title="Sign Out of Account"
+        title={t('profile.signOutPatient', 'Sign Out of Account')}
         onPress={handleSignOut}
         variant="outline"
         size="md"
@@ -665,8 +986,8 @@ export const ProfileScreen: React.FC = () => {
       />
 
       <View style={styles.versionFooter}>
-        <Text style={styles.versionText}>SEVASADAN Mobile App v2.0.0 (Build 42)</Text>
-        <Text style={styles.copyText}>© 2026 Sevasadan Super Specialty OPD</Text>
+        <Text style={styles.versionText}>{t('profile.appVersion', 'SEVASADAN Mobile App v2.0.0 (Build 42)')}</Text>
+        <Text style={styles.copyText}>{t('profile.copyright', '© 2026 Sevasadan Super Specialty OPD')}</Text>
       </View>
     </ScrollView>
   );
@@ -687,6 +1008,75 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderColor: '#E2E8F0',
     borderWidth: 1,
+  },
+  aboutDoctorProfileCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 14,
+    borderWidth: 1.5,
+    borderColor: '#BAE6FD',
+    elevation: 2,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+  },
+  aboutDoctorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  aboutDoctorThumbBox: {
+    position: 'relative',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    backgroundColor: '#E0F2FE',
+  },
+  aboutDoctorThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+  },
+  aboutDoctorCheckDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#10B981',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  aboutDoctorInfoCol: {
+    flex: 1,
+  },
+  aboutDoctorTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  aboutDoctorName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  aboutDoctorRoleText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+    marginBottom: 2,
+  },
+  aboutDoctorSubText: {
+    fontSize: 10,
+    color: '#64748B',
   },
   profileRow: {
     flexDirection: 'row',
@@ -1167,5 +1557,95 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: '#64748B',
     lineHeight: 16,
+  },
+  editProfileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  editProfileBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  couponListCard: {
+    marginBottom: 14,
+    padding: 12,
+    backgroundColor: '#F0F9FF',
+    borderColor: '#BAE6FD',
+  },
+  couponListTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0369A1',
+    marginBottom: 8,
+  },
+  couponRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  couponPill: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#7DD3FC',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  couponPillCode: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  couponPillSub: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#059669',
+  },
+  editModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  editModalBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 18,
+  },
+  editModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 12,
+  },
+  editFieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 4,
+    marginTop: 8,
+  },
+  editInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+    backgroundColor: '#F8FAFC',
+  },
+  editModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
   },
 });

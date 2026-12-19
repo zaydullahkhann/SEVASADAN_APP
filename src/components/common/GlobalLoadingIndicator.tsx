@@ -9,8 +9,10 @@ import {
 } from 'react-native';
 import { apiClient } from '../../services/apiClient';
 import { colors } from '../../theme/colors';
+import { useTranslation } from '../../i18n';
 
 export const GlobalLoadingIndicator: React.FC = () => {
+  const { t } = useTranslation();
   const [isVisible, setIsVisible] = useState<boolean>(false);
   const [activeCount, setActiveCount] = useState<number>(0);
   const [lastMethod, setLastMethod] = useState<string>('GET');
@@ -82,16 +84,16 @@ export const GlobalLoadingIndicator: React.FC = () => {
 
   const getStatusText = () => {
     if (isMutation) {
-      if (lastEndpoint.includes('login') || lastEndpoint.includes('otp')) return 'Authenticating...';
-      if (lastEndpoint.includes('appointment')) return 'Processing appointment...';
-      if (lastEndpoint.includes('prescription')) return 'Saving prescription...';
-      return 'Saving updates...';
+      if (lastEndpoint.includes('login') || lastEndpoint.includes('otp')) return t('loading.authenticating', 'Authenticating...');
+      if (lastEndpoint.includes('appointment')) return t('loading.processingAppointment', 'Processing appointment...');
+      if (lastEndpoint.includes('prescription')) return t('loading.savingPrescription', 'Saving prescription...');
+      return t('loading.savingUpdates', 'Saving updates...');
     }
-    if (lastEndpoint.includes('queue')) return 'Syncing OPD queue...';
-    if (lastEndpoint.includes('appointment')) return 'Loading appointments...';
-    if (lastEndpoint.includes('doctor')) return 'Loading doctors...';
-    if (lastEndpoint.includes('branch')) return 'Loading clinics...';
-    return activeCount > 1 ? `Syncing (${activeCount} active)...` : 'Loading latest data...';
+    if (lastEndpoint.includes('queue')) return t('loading.syncingQueue', 'Syncing OPD queue...');
+    if (lastEndpoint.includes('appointment')) return t('loading.loadingAppointments', 'Loading appointments...');
+    if (lastEndpoint.includes('doctor')) return t('loading.loadingDoctors', 'Loading doctors...');
+    if (lastEndpoint.includes('branch')) return t('loading.loadingClinics', 'Loading clinics...');
+    return activeCount > 1 ? `${t('loading.syncing', 'Syncing...')} (${activeCount})` : t('loading.loadingData', 'Loading latest data...');
   };
 
   return (

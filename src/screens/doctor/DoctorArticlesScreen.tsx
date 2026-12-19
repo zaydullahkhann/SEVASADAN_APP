@@ -29,6 +29,7 @@ import { Icon } from '../../components/common/Icon';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { doctorApi, publicApi } from '../../services/api';
+import { useTranslation } from '../../i18n';
 
 export interface HealthArticle {
   id: string;
@@ -131,6 +132,7 @@ const PRESET_COVERS: { key: HealthArticle['coverType']; title: string; subtitle:
 ];
 
 export const DoctorArticlesScreen: React.FC = () => {
+  const { t } = useTranslation();
   const { authUser } = useApp();
 
   const [articles, setArticles] = useState<HealthArticle[]>(INITIAL_ARTICLES);
@@ -160,7 +162,7 @@ export const DoctorArticlesScreen: React.FC = () => {
             id: a.id,
             title: a.title,
             category: (a.category || 'General Medicine').toUpperCase(),
-            readTime: a.readTime || `${a.readingTimeMinutes || 5} min read`,
+            readTime: a.readTime || `${a.readTimeMinutes || a.readingTimeMinutes || 5} min read`,
             publishDate: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent',
             author: a.authorName || a.doctor?.name || 'Dr. Syed',
             authorRole: a.authorDesignation || a.doctor?.qualifications || 'Consultant Specialist',
@@ -190,12 +192,29 @@ export const DoctorArticlesScreen: React.FC = () => {
 
   const categories = [
     'General Medicine',
-    'Cardiology',
     'Pediatrics',
+    'Orthopedics',
+    'Gynecology',
+    'Cardiology',
     'Diabetes & Metabolic',
-    'Preventive Care',
-    'Surgical Care',
   ];
+
+  const normalizeBackendCategory = (val: string): string => {
+    const found = categories.find((c) => c.toLowerCase() === (val || '').trim().toLowerCase());
+    return found || 'General Medicine';
+  };
+
+  const getSafeRemoteImageUrl = (uri: string | null): string | undefined => {
+    if (!uri) return undefined;
+    const trimmed = uri.trim();
+    if (
+      /^https:\/\/.+/i.test(trimmed) ||
+      /^data:image\/(jpeg|png|webp);base64,/i.test(trimmed)
+    ) {
+      return trimmed;
+    }
+    return undefined;
+  };
 
   const handleOpenAdd = () => {
     setEditingArticle(null);
@@ -213,7 +232,7 @@ export const DoctorArticlesScreen: React.FC = () => {
   const handleOpenEdit = (art: HealthArticle) => {
     setEditingArticle(art);
     setFormTitle(art.title);
-    setFormCategory(art.category);
+    setFormCategory(normalizeBackendCategory(art.category));
     setFormReadTime(art.readTime.replace(/[^0-9]/g, '') || '5');
     setFormExcerpt(art.excerpt);
     setFormContent(art.content);
@@ -244,7 +263,7 @@ export const DoctorArticlesScreen: React.FC = () => {
         return;
       }
       console.warn('[IMAGE_PICKER_ERROR]', err);
-      Alert.alert('Image Picker', 'Could not access photo gallery. Please try again.');
+      Alert.alert(t('doctor.imagePicker', 'Image Picker'), t('doctor.galleryError', 'Could not access photo gallery. Please try again.'));
     }
   };
 
@@ -256,26 +275,32 @@ export const DoctorArticlesScreen: React.FC = () => {
 
   const handleSaveArticle = async () => {
     if (!formTitle.trim()) {
-      Alert.alert('Required Field', 'Please enter an Article Title.');
+      Alert.alert(t('common.required', 'Required Field'), t('doctor.titleRequired', 'Please enter an Article Title.'));
       return;
     }
     if (!formExcerpt.trim()) {
-      Alert.alert('Required Field', 'Please enter a Short Excerpt / Summary.');
+      Alert.alert(t('common.required', 'Required Field'), t('doctor.excerptRequired', 'Please enter a Short Excerpt / Summary.'));
       return;
     }
+
+    const safeReadMinutes = Math.max(1, Math.min(120, parseInt(formReadTime.trim(), 10) || 5));
+    const safeCategory = normalizeBackendCategory(formCategory);
+    const safeImageUrl = getSafeRemoteImageUrl(formCoverImageUri);
+    const safeContent =
+      formContent.trim() ||
+      'Detailed health recommendations and medical guidance provided by consultant specialist.';
 
     setIsSubmitting(true);
     try {
       if (editingArticle) {
         await doctorApi.updateArticle(editingArticle.id, {
           title: formTitle.trim(),
-          category: formCategory.toUpperCase(),
-          readTime: `${formReadTime.trim() || '5'} min read`,
+          category: safeCategory,
+          readTimeMinutes: safeReadMinutes,
           excerpt: formExcerpt.trim(),
-          content: formContent.trim() || 'Detailed health recommendations provided by consultant doctor.',
-          imageUrl: formCoverImageUri,
-          coverPreset: formCoverType,
-        }).catch(() => {});
+          content: safeContent,
+          ...(safeImageUrl ? { imageUrl: safeImageUrl } : {}),
+        });
 
         setArticles((prev) =>
           prev.map((a) =>
@@ -283,53 +308,56 @@ export const DoctorArticlesScreen: React.FC = () => {
               ? {
                   ...a,
                   title: formTitle.trim(),
-                  category: formCategory.toUpperCase(),
-                  readTime: `${formReadTime.trim() || '5'} min read`,
+                  category: safeCategory.toUpperCase(),
+                  readTime: `${safeReadMinutes} min read`,
                   excerpt: formExcerpt.trim(),
-                  content:
-                    formContent.trim() ||
-                    'Detailed health recommendations and medical guidance provided by consultant specialist.',
+                  content: safeContent,
                   coverType: formCoverType,
                   coverImageUri: formCoverImageUri || undefined,
                 }
               : a
           )
         );
-        Alert.alert('Article Updated', 'Changes saved successfully.');
+        Alert.alert(t('doctor.articleUpdated', 'Article Updated'), t('doctor.changesSaved', 'Changes saved successfully.'));
       } else {
         const createRes = await doctorApi.createArticle({
           title: formTitle.trim(),
-          category: formCategory.toUpperCase(),
-          readTime: `${formReadTime.trim() || '5'} min read`,
+          category: safeCategory,
+          readTimeMinutes: safeReadMinutes,
           excerpt: formExcerpt.trim(),
-          content: formContent.trim() || 'Detailed health recommendations provided by consultant doctor.',
-        }).catch(() => null);
+          content: safeContent,
+          ...(safeImageUrl ? { imageUrl: safeImageUrl } : {}),
+        });
 
+        const created = (createRes as any)?.article || (createRes as any)?.data?.article || createRes;
         const newArt: HealthArticle = {
-          id: createRes?.article?.id || `art-${Date.now()}`,
+          id: created?.id || `art-${Date.now()}`,
           title: formTitle.trim(),
-          category: formCategory.toUpperCase(),
-          readTime: `${formReadTime.trim() || '5'} min read`,
+          category: safeCategory.toUpperCase(),
+          readTime: `${safeReadMinutes} min read`,
           publishDate: 'Today',
           author: authUser?.name || 'Dr. Syed',
           authorRole: 'Senior Medical Officer • MBBS, MD',
           coverType: formCoverType,
           coverBg:
-            formCategory === 'Cardiology'
+            safeCategory === 'Cardiology'
               ? '#F1F5F9'
-              : formCategory === 'Diabetes & Metabolic'
+              : safeCategory === 'Diabetes & Metabolic'
               ? '#DCFCE7'
               : '#E0F2FE',
           coverImageUri: formCoverImageUri || undefined,
           excerpt: formExcerpt.trim(),
-          content:
-            formContent.trim() ||
-            'Detailed health recommendations, precautions, and dietary guidance provided by consultant doctor.',
+          content: safeContent,
         };
         setArticles((prev) => [newArt, ...prev]);
-        Alert.alert('Article Published', 'New medical article added to Doctor Knowledge Base.');
+        Alert.alert(t('doctor.articlePublished', 'Article Published'), t('doctor.articlePublishedMsg', 'New medical article added to Doctor Knowledge Base.'));
       }
       setIsAddModalOpen(false);
+    } catch (err: any) {
+      Alert.alert(
+        t('common.status', 'Unable to Save Article'),
+        err?.message || 'Please check the title, category, excerpt, and read time.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -337,12 +365,12 @@ export const DoctorArticlesScreen: React.FC = () => {
 
   const handleDelete = (id: string, title: string) => {
     Alert.alert(
-      'Delete Article',
+      t('doctor.deleteArticle', 'Delete Article'),
       `Are you sure you want to delete "${title}"?`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel', 'Cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common.delete', 'Delete'),
           style: 'destructive',
           onPress: async () => {
             doctorApi.deleteArticle(id).catch(() => {});
@@ -384,12 +412,12 @@ export const DoctorArticlesScreen: React.FC = () => {
       return (
         <View style={[styles.coverContainer, { backgroundColor: '#0284C7' }]}>
           <View style={styles.hygieneGraphicBox}>
-            <Text style={styles.hygieneHeading}>and sneezing</Text>
+            <Text style={styles.hygieneHeading}>{t('doctor.andSneezing', 'and sneezing')}</Text>
             <Text style={styles.hygieneSub}>
-              Wash your hands thoroughly with soap and water, and use hand sanitiser regularly.
+              {t('doctor.washHandsSub', 'Wash your hands thoroughly with soap and water, and use hand sanitiser regularly.')}
             </Text>
             <Text style={styles.hygieneCatch}>
-              Remember 'catch it, bin it, kill it' when it comes to sneezing and coughing.
+              {t('doctor.catchItBinIt', "Remember 'catch it, bin it, kill it' when it comes to sneezing and coughing.")}
             </Text>
           </View>
           <View style={styles.coverCategoryOverlay}>
@@ -436,7 +464,7 @@ export const DoctorArticlesScreen: React.FC = () => {
       <View style={[styles.coverContainer, { backgroundColor: '#FEF3C7' }]}>
         <View style={styles.veggiesGraphicBox}>
           <Text style={{ fontSize: 20 }}>🥬 🍅 🫑 🥒</Text>
-          <Text style={styles.veggiesLabel}>spinach • bell peppers • tomatoes</Text>
+          <Text style={styles.veggiesLabel}>{t('doctor.veggiesLabel', 'spinach • bell peppers • tomatoes')}</Text>
         </View>
         <View style={styles.coverCategoryOverlay}>
           <Text style={styles.coverCategoryText}>{art.category}</Text>
@@ -464,12 +492,16 @@ export const DoctorArticlesScreen: React.FC = () => {
         <View style={{ flex: 1 }}>
           <View style={styles.badgeRow}>
             <View style={styles.doctorKnowledgeBadge}>
-              <Text style={styles.doctorKnowledgeText}>DOCTOR KNOWLEDGE BASE</Text>
+              <Text style={styles.doctorKnowledgeText}>
+                {t('doctor.knowledgeBase', 'DOCTOR KNOWLEDGE BASE')}
+              </Text>
             </View>
           </View>
-          <Text style={styles.headerMainTitle}>Health Articles & Medical Advice</Text>
+          <Text style={styles.headerMainTitle}>
+            {t('doctor.articlesTitle', 'Health Articles & Medical Advice')}
+          </Text>
           <Text style={styles.headerSubtitle}>
-            Publish medical insights, health guidance, and seasonal disease advice for your patients.
+            {t('doctor.articlesSubtitle', 'Publish medical insights, health guidance, and seasonal disease advice for your patients.')}
           </Text>
         </View>
 
@@ -478,7 +510,9 @@ export const DoctorArticlesScreen: React.FC = () => {
           onPress={handleOpenAdd}
           activeOpacity={0.85}
         >
-          <Text style={styles.btnAddNewArticleText}>Add New Article</Text>
+          <Text style={styles.btnAddNewArticleText}>
+            {t('doctor.addNewArticle', 'Add New Article')}
+          </Text>
           <Icon name="plus" size={13} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
@@ -517,7 +551,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                 activeOpacity={0.75}
               >
                 <Icon name="token" size={12} color="#334155" />
-                <Text style={styles.btnEditText}>Edit</Text>
+                <Text style={styles.btnEditText}>{t('common.edit', 'Edit')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -526,7 +560,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                 activeOpacity={0.75}
               >
                 <Icon name="trash" size={12} color="#DC2626" />
-                <Text style={styles.btnDeleteText}>Delete</Text>
+                <Text style={styles.btnDeleteText}>{t('common.delete', 'Delete')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -548,10 +582,12 @@ export const DoctorArticlesScreen: React.FC = () => {
             <View style={styles.modalSheetHeader}>
               <View>
                 <Text style={styles.modalSheetTitle}>
-                  {editingArticle ? 'Edit Medical Article' : 'Author New Health Article'}
+                  {editingArticle
+                    ? t('doctor.editArticleModalTitle', 'Edit Medical Article')
+                    : t('doctor.newArticleModalTitle', 'Author New Health Article')}
                 </Text>
                 <Text style={styles.modalSheetSub}>
-                  Publish clinical guidance to Janseva Arogyam Knowledge Base
+                  {t('doctor.publishGuidanceSub', 'Publish clinical guidance to Janseva Arogyam Knowledge Base')}
                 </Text>
               </View>
               <TouchableOpacity
@@ -570,11 +606,11 @@ export const DoctorArticlesScreen: React.FC = () => {
             >
               {/* Field 1: Article Title * */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Article Title *</Text>
+                <Text style={styles.fieldLabel}>{t('doctor.articleTitleInput', 'Article Title *')}</Text>
                 <TextInput
                   value={formTitle}
                   onChangeText={setFormTitle}
-                  placeholder="eg Managing Hypertension and BP Control in Summers"
+                  placeholder={t('doctor.titlePlaceholder', 'eg Managing Hypertension and BP Control in Summers')}
                   placeholderTextColor="#64748B"
                   style={styles.formInputField}
                 />
@@ -582,7 +618,7 @@ export const DoctorArticlesScreen: React.FC = () => {
 
               {/* Field 2: Specialty Category */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Specialty Category</Text>
+                <Text style={styles.fieldLabel}>{t('doctor.specialtyCategory', 'Specialty Category')}</Text>
                 <View style={styles.categoryPillsWrap}>
                   {categories.map((cat) => (
                     <TouchableOpacity
@@ -608,7 +644,7 @@ export const DoctorArticlesScreen: React.FC = () => {
 
               {/* Field 3: Estimated Read Time (Mins) */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Estimated Read Time (Mins)</Text>
+                <Text style={styles.fieldLabel}>{t('doctor.readTimeLabel', 'Estimated Read Time (Mins)')}</Text>
                 <TextInput
                   value={formReadTime}
                   onChangeText={setFormReadTime}
@@ -621,11 +657,11 @@ export const DoctorArticlesScreen: React.FC = () => {
 
               {/* Field 4: Short Excerpt / Summary * */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Short Excerpt / Summary *</Text>
+                <Text style={styles.fieldLabel}>{t('doctor.excerptLabel', 'Short Excerpt / Summary *')}</Text>
                 <TextInput
                   value={formExcerpt}
                   onChangeText={setFormExcerpt}
-                  placeholder="Brief 1-2 sentence preview for patient cards..."
+                  placeholder={t('doctor.excerptPlaceholder', 'Brief 1-2 sentence preview for patient cards...')}
                   placeholderTextColor="#64748B"
                   multiline
                   numberOfLines={2}
@@ -635,11 +671,11 @@ export const DoctorArticlesScreen: React.FC = () => {
 
               {/* Field 5: Full Medical Article Content */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Full Medical Article Content</Text>
+                <Text style={styles.fieldLabel}>{t('doctor.contentLabel', 'Full Medical Article Content')}</Text>
                 <TextInput
                   value={formContent}
                   onChangeText={setFormContent}
-                  placeholder="Detailed health recommendations, precautions, and dietary guidance..."
+                  placeholder={t('doctor.contentPlaceholder', 'Detailed health recommendations, precautions, and dietary guidance...')}
                   placeholderTextColor="#64748B"
                   multiline
                   numberOfLines={5}
@@ -649,7 +685,7 @@ export const DoctorArticlesScreen: React.FC = () => {
 
               {/* Field 6: Cover Image Selection (Image Picker & Themes) */}
               <View style={styles.formGroup}>
-                <Text style={styles.fieldLabel}>Article Cover Image *</Text>
+                <Text style={styles.fieldLabel}>{t('doctor.articleCoverImage', 'Article Cover Image *')}</Text>
                 
                 {/* 1. Pick From Device Photo Gallery (Image only, not file/pdf) */}
                 <TouchableOpacity
@@ -661,13 +697,13 @@ export const DoctorArticlesScreen: React.FC = () => {
                     <Icon name="camera" size={18} color="#0F766E" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.uploadTriggerTitle}>Choose Image from Gallery</Text>
+                    <Text style={styles.uploadTriggerTitle}>{t('doctor.chooseImageFromGallery', 'Choose Image from Gallery')}</Text>
                     <Text style={styles.uploadTriggerSub}>
-                      Select JPG, PNG or WEBP photo from your device
+                      {t('doctor.selectPhotoDesc', 'Select JPG, PNG or WEBP photo from your device')}
                     </Text>
                   </View>
                   <View style={styles.galleryBadge}>
-                    <Text style={styles.galleryBadgeText}>PHOTOS</Text>
+                    <Text style={styles.galleryBadgeText}>{t('doctor.photosBadge', 'PHOTOS')}</Text>
                   </View>
                 </TouchableOpacity>
 
@@ -681,23 +717,23 @@ export const DoctorArticlesScreen: React.FC = () => {
                     />
                     <View style={styles.imagePreviewDetails}>
                       <Text style={styles.imagePreviewName} numberOfLines={1}>
-                        {formCoverImageName || 'Custom Article Cover Image'}
+                        {formCoverImageName || t('doctor.customCoverImage', 'Custom Article Cover Image')}
                       </Text>
-                      <Text style={styles.imagePreviewStatus}>✓ Cover Image Attached</Text>
+                      <Text style={styles.imagePreviewStatus}>{t('doctor.coverAttached', '✓ Cover Image Attached')}</Text>
                       <View style={styles.imageActionButtonsRow}>
                         <TouchableOpacity
                           style={styles.btnChangeImage}
                           onPress={handlePickImage}
                           activeOpacity={0.7}
                         >
-                          <Text style={styles.btnChangeImageText}>Change Image</Text>
+                          <Text style={styles.btnChangeImageText}>{t('doctor.changeImage', 'Change Image')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           style={styles.btnRemoveImage}
                           onPress={handleRemoveCustomImage}
                           activeOpacity={0.7}
                         >
-                          <Text style={styles.btnRemoveImageText}>Remove</Text>
+                          <Text style={styles.btnRemoveImageText}>{t('doctor.removeImage', 'Remove')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -716,7 +752,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                   <ActivityIndicator color={colors.white} size="small" />
                 ) : (
                   <Text style={styles.btnSubmitArticleText}>
-                    {editingArticle ? 'Save Changes' : 'Publish Article to Portal'}
+                    {editingArticle ? t('doctor.saveChanges', 'Save Changes') : t('doctor.publishArticleBtn', 'Publish Article')}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -795,7 +831,7 @@ export const DoctorArticlesScreen: React.FC = () => {
 
               <View style={styles.readerFooter}>
                 <Button
-                  title="Share Medical Advice"
+                  title={t('doctor.shareAdvice', 'Share Medical Advice')}
                   onPress={() => handleShare(selectedArticle)}
                   variant="outline"
                   size="md"
@@ -803,7 +839,7 @@ export const DoctorArticlesScreen: React.FC = () => {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  title="Done"
+                  title={t('common.done', 'Done')}
                   onPress={() => setSelectedArticle(null)}
                   variant="primary"
                   size="md"

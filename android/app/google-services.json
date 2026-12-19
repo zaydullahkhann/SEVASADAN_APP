@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "292702734533",
+    "project_id": "jansevaarogyam-d7e7d",
+    "storage_bucket": "jansevaarogyam-d7e7d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:292702734533:android:27f228837b9df4b3da88ac",
+        "android_client_info": {
+          "package_name": "com.jansevaarogyam.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB2cRTv_p9uzwX_oKQZAbiXpLkqZXnJumE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

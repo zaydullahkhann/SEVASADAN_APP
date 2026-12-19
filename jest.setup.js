@@ -29,3 +29,32 @@ jest.mock('@livekit/react-native', () => {
 jest.mock('@livekit/react-native-webrtc', () => ({
   RTCView: 'RTCView',
 }));
+
+jest.mock('@react-native-firebase/app', () => ({
+  getApps: jest.fn(() => []),
+}));
+
+jest.mock('@react-native-firebase/auth', () => ({
+  getAuth: jest.fn(() => ({ currentUser: null })),
+  signInWithPhoneNumber: jest.fn(),
+  onAuthStateChanged: jest.fn(() => jest.fn()),
+  signOut: jest.fn().mockResolvedValue(undefined),
+  getIdToken: jest.fn().mockResolvedValue('mock-firebase-id-token'),
+}));
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn().mockResolvedValue(null),
+  setItem: jest.fn().mockResolvedValue(undefined),
+  removeItem: jest.fn().mockResolvedValue(undefined),
+  getMany: jest.fn().mockResolvedValue({}),
+  setMany: jest.fn().mockResolvedValue(undefined),
+  removeMany: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('@react-native-documents/picker', () => ({
+  pick: jest.fn().mockResolvedValue([]),
+  saveDocuments: jest.fn().mockResolvedValue([]),
+  types: { allFiles: '*/*', pdf: 'application/pdf', images: 'image/*' },
+  errorCodes: { OPERATION_CANCELED: 'OPERATION_CANCELED' },
+  isErrorWithCode: jest.fn(() => false),
+}));

@@ -12,6 +12,7 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
 import { Button } from '../../components/common/Button';
@@ -19,6 +20,7 @@ import { Icon } from '../../components/common/Icon';
 import { DoctorAvatar } from '../../components/common/DoctorAvatar';
 
 export const DoctorChamberScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeDeskBranchId,
     appointments,
@@ -65,11 +67,11 @@ export const DoctorChamberScreen: React.FC = () => {
             <Icon name="stethoscope" size={16} color="#0F766E" />
           </View>
           <Text style={styles.chamberHeaderTitle}>
-            Doctor Chamber Availability & Duty Schedule
+            {t('desk.doctorChambersTitle', 'Doctor Chamber Availability & Duty Schedule')}
           </Text>
         </View>
         <Text style={styles.chamberHeaderSub}>
-          Live presence, active chamber status, and walk-in consultation load for {currentClinic.name}
+          {t('desk.doctorChambersSub', 'Live presence, active chamber status, and walk-in consultation load for')} {currentClinic.name}
         </Text>
       </View>
 
@@ -101,11 +103,11 @@ export const DoctorChamberScreen: React.FC = () => {
 
                   <View style={styles.badgeRow}>
                     <View style={styles.feeBadge}>
-                      <Text style={styles.feeBadgeText}>OPD Fee: ₹{doc.consultationFeeClinic || 300}</Text>
+                      <Text style={styles.feeBadgeText}>{t('common.opd', 'OPD')} {t('common.fees', 'Fee')}: ₹{doc.consultationFeeClinic || 300}</Text>
                     </View>
                     <View style={styles.availableBadge}>
                       <View style={styles.greenMiniDot} />
-                      <Text style={styles.availableBadgeText}>Chamber Available</Text>
+                      <Text style={styles.availableBadgeText}>{t('desk.chamberAvailable', 'Chamber Available')}</Text>
                     </View>
                   </View>
                 </View>
@@ -114,17 +116,17 @@ export const DoctorChamberScreen: React.FC = () => {
               {/* 3 Stats Mini Grid: WAITING, ACTIVE, DONE */}
               <View style={styles.docStatsGrid}>
                 <View style={styles.docStatCol}>
-                  <Text style={styles.docStatLbl}>WAITING</Text>
+                  <Text style={styles.docStatLbl}>{t('common.waiting', 'WAITING')}</Text>
                   <Text style={styles.docStatVal}>{docWaiting}</Text>
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.docStatCol}>
-                  <Text style={styles.docStatLbl}>ACTIVE</Text>
+                  <Text style={styles.docStatLbl}>{t('common.active', 'ACTIVE')}</Text>
                   <Text style={[styles.docStatVal, { color: '#059669' }]}>{docActive}</Text>
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.docStatCol}>
-                  <Text style={styles.docStatLbl}>DONE</Text>
+                  <Text style={styles.docStatLbl}>{t('common.done', 'DONE')}</Text>
                   <Text style={[styles.docStatVal, { color: '#7C3AED' }]}>{docDone}</Text>
                 </View>
               </View>
@@ -137,7 +139,7 @@ export const DoctorChamberScreen: React.FC = () => {
                   activeOpacity={0.8}
                 >
                   <Icon name="plus" size={12} color="#FFFFFF" />
-                  <Text style={styles.btnAllotText}>Allot Walk-In Patient</Text>
+                  <Text style={styles.btnAllotText}>{t('desk.allotWalkIn', 'Allot Walk-In Patient')}</Text>
                 </TouchableOpacity>
               </View>
             </View>

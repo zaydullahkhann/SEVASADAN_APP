@@ -71,7 +71,10 @@ export type IconName =
   | 'edit'
   | 'edit-2'
   | 'pencil'
-  | 'shield-check';
+  | 'shield-check'
+  | 'lock'
+  | 'key'
+  | 'globe';
 
 interface IconProps {
   name: IconName;
@@ -620,6 +623,31 @@ export const Icon: React.FC<IconProps> = ({
             <Circle cx="9" cy="7" r="4" />
             <Path d="M23 21v-2a4 4 0 0 0-3-3.87" />
             <Path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </G>
+        );
+
+      case 'lock':
+        return (
+          <G fill="none" stroke={color} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <Rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <Path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </G>
+        );
+
+      case 'key':
+        return (
+          <G fill="none" stroke={color} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <Path d="M21 2l-2 2m-1.5 1.5L14 9l-1.5-1.5L11 9l-1.5-1.5L8 9" />
+            <Circle cx="7.5" cy="15.5" r="5.5" />
+          </G>
+        );
+
+      case 'globe':
+        return (
+          <G fill="none" stroke={color} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <Circle cx="12" cy="12" r="10" />
+            <Line x1="2" y1="12" x2="22" y2="12" />
+            <Path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
           </G>
         );
 

@@ -15,11 +15,13 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { Medication } from '../../types';
 import { Icon } from '../../components/common/Icon';
 import { Button } from '../../components/common/Button';
 
 export const WritePrescriptionModal: React.FC = () => {
+  const { t } = useTranslation();
   const {
     isPrescriptionModalOpen,
     closePrescriptionModal,
@@ -69,7 +71,7 @@ export const WritePrescriptionModal: React.FC = () => {
 
   const handleAddMed = () => {
     if (!newMedName.trim()) {
-      Alert.alert('Medication Name', 'Please enter a medicine name.');
+      Alert.alert(t('common.status', 'Medication Name'), t('common.enterMedicineName', 'Please enter a medicine name.'));
       return;
     }
     setMedications((prev) => [
@@ -91,12 +93,17 @@ export const WritePrescriptionModal: React.FC = () => {
 
   const handleSignAndIssue = async () => {
     if (!diagnosis.trim()) {
-      Alert.alert('Missing Diagnosis', 'Please enter a diagnosis.');
+      Alert.alert(t('common.status', 'Missing Diagnosis'), t('common.enterDiagnosis', 'Please enter a diagnosis.'));
       return;
     }
     if (!prescriptionModalApt) return;
 
-    const calculatedFollowUpDate = '15 Sep 2026';
+    const followUpDateObj = new Date();
+    followUpDateObj.setDate(followUpDateObj.getDate() + (followUpDays || 7));
+    const followUpIsoDate = followUpAdvised
+      ? `${followUpDateObj.getFullYear()}-${String(followUpDateObj.getMonth() + 1).padStart(2, '0')}-${String(followUpDateObj.getDate()).padStart(2, '0')}`
+      : null;
+
     setIsSubmitting(true);
     try {
       await completeConsultation(prescriptionModalApt.id, {
@@ -110,14 +117,20 @@ export const WritePrescriptionModal: React.FC = () => {
         medications,
         advice,
         followUpDays,
-        followUpDate: calculatedFollowUpDate,
+        followUpDate: followUpIsoDate || 'As advised',
+        followUpIsoDate,
         followUpAdvised,
       });
 
       closePrescriptionModal();
       Alert.alert(
-        'Prescription Signed & Issued',
+        t('prescriptionModal.rxIssuedSuccess', 'Prescription Signed & Issued'),
         `Prescription generated for ${prescriptionModalApt.patientName}.\nToken #${prescriptionModalApt.tokenNumber} marked as completed.`
+      );
+    } catch (err: any) {
+      Alert.alert(
+        t('common.status', 'Unable to Save Prescription'),
+        err?.message || 'Please check the diagnosis, medications, and follow-up date.'
       );
     } finally {
       setIsSubmitting(false);
@@ -151,9 +164,9 @@ export const WritePrescriptionModal: React.FC = () => {
                 <Icon name="prescription" size={16} color={colors.white} />
               </View>
               <View>
-                <Text style={styles.headerTitle}>Write & Sign Prescription</Text>
+                <Text style={styles.headerTitle}>{t('prescriptionModal.title', 'Write & Sign Prescription')}</Text>
                 <Text style={styles.headerSub}>
-                  {prescriptionModalApt?.patientName || 'Patient'} ({prescriptionModalApt?.patientAge || '30'}y, {prescriptionModalApt?.patientGender || 'Male'}) • Token #{prescriptionModalApt?.tokenNumber || '001'}
+                  {prescriptionModalApt?.patientName || t('common.patient', 'Patient')} ({prescriptionModalApt?.patientAge || '30'}{t('common.yrs', 'y')}, {prescriptionModalApt?.patientGender || 'Male'}) • {t('common.token', 'Token')} #{prescriptionModalApt?.tokenNumber || '001'}
                 </Text>
               </View>
             </View>
@@ -169,11 +182,11 @@ export const WritePrescriptionModal: React.FC = () => {
             showsVerticalScrollIndicator={false}
           >
             {/* Diagnosis Section */}
-            <Text style={styles.sectionLabel}>1. Diagnosis & Clinical Findings *</Text>
+            <Text style={styles.sectionLabel}>{t('prescriptionModal.clinicalDiagnosis', '1. Diagnosis & Clinical Findings *')}</Text>
             <TextInput
               value={diagnosis}
               onChangeText={setDiagnosis}
-              placeholder="e.g. Post-Operative Inguinal Herniotomy Review"
+              placeholder={t('prescriptionModal.diagnosisPlaceholder', 'e.g. Post-Operative Inguinal Herniotomy Review')}
               style={styles.input}
               placeholderTextColor="#64748B"
             />
@@ -193,7 +206,7 @@ export const WritePrescriptionModal: React.FC = () => {
 
             {/* Medications Table */}
             <Text style={[styles.sectionLabel, { marginTop: 10 }]}>
-              2. Prescribed Medications ({medications.length})
+              {t('prescriptionModal.prescribedMeds', '2. Prescribed Medications')} ({medications.length})
             </Text>
 
             {medications.map((med, idx) => (
@@ -215,11 +228,11 @@ export const WritePrescriptionModal: React.FC = () => {
 
             {/* Add Medication Box */}
             <View style={styles.addMedBox}>
-              <Text style={styles.addMedLabel}>+ Add Medicine</Text>
+              <Text style={styles.addMedLabel}>{t('prescriptionModal.addMedicine', '+ Add Medicine')}</Text>
               <TextInput
                 value={newMedName}
                 onChangeText={setNewMedName}
-                placeholder="Medicine Name (e.g. Syrup Amox-Clav)"
+                placeholder={t('prescriptionModal.medName', 'Medicine Name (e.g. Syrup Amox-Clav)')}
                 style={styles.miniInput}
                 placeholderTextColor="#64748B"
               />
@@ -227,26 +240,26 @@ export const WritePrescriptionModal: React.FC = () => {
                 <TextInput
                   value={newMedDosage}
                   onChangeText={setNewMedDosage}
-                  placeholder="Dosage"
+                  placeholder={t('prescriptionModal.dosage', 'Dosage')}
                   style={[styles.miniInput, { flex: 1 }]}
                   placeholderTextColor="#64748B"
                 />
                 <TextInput
                   value={newMedFreq}
                   onChangeText={setNewMedFreq}
-                  placeholder="Freq (1-0-1)"
+                  placeholder={t('prescriptionModal.frequency', 'Freq (1-0-1)')}
                   style={[styles.miniInput, { flex: 1 }]}
                   placeholderTextColor="#64748B"
                 />
                 <TextInput
                   value={newMedDuration}
                   onChangeText={setNewMedDuration}
-                  placeholder="Duration"
+                  placeholder={t('prescriptionModal.duration', 'Duration')}
                   style={[styles.miniInput, { flex: 1 }]}
                   placeholderTextColor="#64748B"
                 />
                 <Button
-                  title="Add"
+                  title={t('prescriptionModal.addMedicine', 'Add')}
                   onPress={handleAddMed}
                   variant="primary"
                   size="sm"
@@ -256,11 +269,11 @@ export const WritePrescriptionModal: React.FC = () => {
             </View>
 
             {/* Clinical Advice */}
-            <Text style={[styles.sectionLabel, { marginTop: 10 }]}>3. Doctor's Advice & Diet</Text>
+            <Text style={[styles.sectionLabel, { marginTop: 10 }]}>{t('prescriptionModal.doctorAdvice', "3. Doctor's Advice & Diet")}</Text>
             <TextInput
               value={advice}
               onChangeText={setAdvice}
-              placeholder="Advice to patient..."
+              placeholder={t('prescriptionModal.doctorAdvice', 'Advice to patient...')}
               multiline
               numberOfLines={2}
               style={[styles.input, { minHeight: 45 }]}
@@ -276,9 +289,9 @@ export const WritePrescriptionModal: React.FC = () => {
                 {followUpAdvised && <Icon name="check" size={11} color={colors.white} />}
               </TouchableOpacity>
               <View style={{ flex: 1 }}>
-                <Text style={styles.followUpTitle}>Advise Follow-up Appointment</Text>
+                <Text style={styles.followUpTitle}>{t('prescriptionModal.adviseFollowUp', 'Advise Follow-up Appointment')}</Text>
                 <Text style={styles.followUpSub}>
-                  Patient will receive a 1-tap "Book Advised Follow-up" prompt in their app
+                  {t('prescriptionModal.followUpSub', 'Patient will receive a 1-tap "Book Advised Follow-up" prompt in their app')}
                 </Text>
               </View>
               <View style={styles.daysChips}>
@@ -300,7 +313,7 @@ export const WritePrescriptionModal: React.FC = () => {
                         followUpDays === days && followUpAdvised && styles.dayChipTextActive,
                       ]}
                     >
-                      {days}d
+                      {days}{t('common.days', 'd')}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -311,14 +324,14 @@ export const WritePrescriptionModal: React.FC = () => {
           {/* Footer */}
           <View style={styles.footer}>
             <Button
-              title="Cancel"
+              title={t('common.cancel', 'Cancel')}
               onPress={closePrescriptionModal}
               variant="outline"
               size="sm"
               style={{ flex: 1 }}
             />
             <Button
-              title="Sign & Issue Prescription"
+              title={t('prescriptionModal.signAndIssue', 'Sign & Issue Prescription')}
               onPress={handleSignAndIssue}
               variant="secondary"
               size="sm"

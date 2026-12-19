@@ -1,5 +1,5 @@
-import React from 'react';
-import { StatusBar, StyleSheet, View, ActivityIndicator } from 'react-native';
+import React, { useState } from 'react';
+import { StatusBar, StyleSheet, View, ActivityIndicator, Modal } from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
@@ -7,10 +7,12 @@ import {
 
 import { AppProvider, useApp } from './src/context/AppContext';
 import { ThemeProvider } from './src/theme/ThemeContext';
+import { LanguageProvider } from './src/i18n';
 import { colors } from './src/theme/colors';
 
-// Auth Screen (Login & Sign-Up)
+// Auth Screen (Login & Sign-Up) & About Doctor Welcome Screen
 import { AuthScreen } from './src/screens/auth/AuthScreen';
+import { AboutDoctorScreen } from './src/screens/AboutDoctorScreen';
 
 // Navigation & Common
 import { Header } from './src/components/common/Header';
@@ -41,7 +43,16 @@ import { WritePrescriptionModal } from './src/screens/doctor/WritePrescriptionMo
 
 function AppContent() {
   const insets = useSafeAreaInsets();
-  const { isAuthChecking, isAuthenticated, activeRole, activeTab } = useApp();
+  const {
+    isAuthChecking,
+    isAuthenticated,
+    activeRole,
+    activeTab,
+    isAboutDoctorModalOpen,
+    closeAboutDoctorModal,
+  } = useApp();
+
+  const [preAuthView, setPreAuthView] = useState<'ABOUT' | 'LOGIN'>('ABOUT');
 
   // If initial auth session is being restored from storage, show clean loader
   if (isAuthChecking) {
@@ -52,11 +63,23 @@ function AppContent() {
     );
   }
 
-  // If not authenticated, display Login & Sign-Up Screen
+  // If not authenticated, display Welcome & About Doctor Screen first (with 1-tap toggle to Login)
   if (!isAuthenticated) {
+    if (preAuthView === 'ABOUT') {
+      return (
+        <View style={[styles.authRoot, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+          <AboutDoctorScreen
+            onProceedToAuth={() => setPreAuthView('LOGIN')}
+          />
+        </View>
+      );
+    }
+
     return (
       <View style={[styles.authRoot, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <AuthScreen />
+        <AuthScreen
+          onBackToAbout={() => setPreAuthView('ABOUT')}
+        />
       </View>
     );
   }
@@ -147,6 +170,20 @@ function AppContent() {
 
       {/* Global Real-Time API Activity Loading Indicator */}
       <GlobalLoadingIndicator />
+
+      {/* Global About Dr. Ankur Deshwali & Janseva Arogyam Modal */}
+      <Modal
+        visible={isAboutDoctorModalOpen}
+        animationType="slide"
+        onRequestClose={closeAboutDoctorModal}
+      >
+        <View style={[styles.authRoot, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+          <AboutDoctorScreen
+            onClose={closeAboutDoctorModal}
+            showCloseButton={true}
+          />
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -156,9 +193,11 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle="light-content" />
       <ThemeProvider>
-        <AppProvider>
-          <AppContent />
-        </AppProvider>
+        <LanguageProvider>
+          <AppProvider>
+            <AppContent />
+          </AppProvider>
+        </LanguageProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

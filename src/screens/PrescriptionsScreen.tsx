@@ -18,8 +18,12 @@ import { Icon } from '../components/common/Icon';
 import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
+import { patientApi, doctorApi } from '../services/api';
+import { downloadAuthenticatedPdf } from '../utils/pdfDownload';
+import { useTranslation } from '../i18n';
 
 export const PrescriptionsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeRole,
     activeDoctorId,
@@ -35,6 +39,21 @@ export const PrescriptionsScreen: React.FC = () => {
     Share.share({
       message: `SEVASADAN Digital Prescription (${rxId})\nConsultant: ${doc}\nDiagnosis: ${diag}\nIssued via Sevasadan Tele-OPD Network.`,
     }).catch(() => {});
+  };
+
+  const handleDownloadRxPdf = async (rx: (typeof prescriptions)[0]) => {
+    const endpoint =
+      activeRole === 'DOCTOR'
+        ? doctorApi.getPrescriptionDownloadPath(rx.appointmentId)
+        : patientApi.getPrescriptionDownloadPath(rx.appointmentId);
+
+    const saved = await downloadAuthenticatedPdf(
+      endpoint,
+      `SEVASADAN_RX_${rx.appointmentId.slice(0, 8)}.pdf`
+    );
+    if (!saved) {
+      handleShareRx(rx.id, rx.doctorName, rx.diagnosis);
+    }
   };
 
   const handleBookFollowUp = (rx: (typeof prescriptions)[0]) => {
@@ -79,36 +98,36 @@ export const PrescriptionsScreen: React.FC = () => {
         <View>
           <Text style={styles.headerTitle}>
             {activeRole === 'DOCTOR'
-              ? 'Issued Prescriptions'
+              ? t('prescriptions.doctorTitle', 'Issued Prescriptions')
               : activeRole === 'FRONT_DESK'
-              ? 'Pharmacy & Prescriptions'
+              ? t('prescriptions.frontDeskTitle', 'Pharmacy & Prescriptions')
               : activeRole === 'ADMIN'
-              ? 'Hospital Prescription Archive'
-              : 'Digital Prescriptions'}
+              ? t('prescriptions.adminTitle', 'Hospital Prescription Archive')
+              : t('prescriptions.patientTitle', 'Digital Prescriptions')}
           </Text>
           <Text style={styles.headerSub}>
             {activeRole === 'DOCTOR'
-              ? 'Signed digital prescriptions from your OPD sessions'
-              : 'Signed medical prescriptions & medication plans'}
+              ? t('prescriptions.doctorSubtitle', 'Signed digital prescriptions from your OPD sessions')
+              : t('prescriptions.patientSubtitle', 'Signed medical prescriptions & medication plans')}
           </Text>
         </View>
-        <Badge label={`${rolePrescriptions.length} Records`} variant="primary" size="sm" />
+        <Badge label={`${rolePrescriptions.length} ${t('common.records', 'Records')}`} variant="primary" size="sm" />
       </View>
 
       {isSyncing && rolePrescriptions.length === 0 ? (
         <View style={[styles.emptyContainer, { paddingVertical: 40 }]}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.emptyTitle, { marginTop: 14 }]}>Loading Prescriptions...</Text>
-          <Text style={styles.emptySub}>Fetching your medical prescriptions from hospital server...</Text>
+          <Text style={[styles.emptyTitle, { marginTop: 14 }]}>{t('prescriptions.loading', 'Loading Prescriptions...')}</Text>
+          <Text style={styles.emptySub}>{t('prescriptions.fetching', 'Fetching your medical prescriptions from hospital server...')}</Text>
         </View>
       ) : rolePrescriptions.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Icon name="prescription" size={36} color={colors.textLight} />
-          <Text style={styles.emptyTitle}>No Prescriptions Yet</Text>
+          <Text style={styles.emptyTitle}>{t('prescriptions.noPrescriptions', 'No Prescriptions Yet')}</Text>
           <Text style={styles.emptySub}>
             {activeRole === 'DOCTOR'
-              ? 'Prescriptions written during your OPD sessions will appear here.'
-              : 'Prescriptions issued during in-clinic or video consultations will appear here automatically.'}
+              ? t('prescriptions.noPrescriptionsDoctor', 'Prescriptions written during your OPD sessions will appear here.')
+              : t('prescriptions.noPrescriptionsPatient', 'Prescriptions issued during in-clinic or video consultations will appear here automatically.')}
           </Text>
         </View>
       ) : (
@@ -131,11 +150,11 @@ export const PrescriptionsScreen: React.FC = () => {
               {/* Patient & Diagnosis Preview */}
               <View style={styles.rxBody}>
                 <View style={styles.diagnosisRow}>
-                  <Text style={styles.diagLabel}>Diagnosis:</Text>
+                  <Text style={styles.diagLabel}>{t('prescriptions.diagnosis', 'Diagnosis:')}</Text>
                   <Text style={styles.diagValue}>{rx.diagnosis}</Text>
                 </View>
                 <Text style={styles.patientSubText}>
-                  Patient: <Text style={{ color: colors.text, fontWeight: '600' }}>{rx.patientName}</Text>
+                  {t('common.patient', 'Patient')}: <Text style={{ color: colors.text, fontWeight: '600' }}>{rx.patientName}</Text>
                 </Text>
               </View>
 
@@ -144,12 +163,12 @@ export const PrescriptionsScreen: React.FC = () => {
                 <View style={styles.medCountBadge}>
                   <Icon name="pill" size={11} color={colors.primary} />
                   <Text style={styles.medCountText}>
-                    {rx.medications.length} Medicines Prescribed
+                    {rx.medications.length} {t('prescriptions.medicinesPrescribed', 'Medicines Prescribed')}
                   </Text>
                 </View>
                 {rx.followUpAdvised && (
                   <Badge
-                    label={`Follow-up in ${rx.followUpDays}d`}
+                    label={`${t('prescriptions.followUpIn', 'Follow-up in')} ${rx.followUpDays}d`}
                     variant="success"
                     size="sm"
                   />
@@ -159,7 +178,7 @@ export const PrescriptionsScreen: React.FC = () => {
               {/* Action Buttons Footer */}
               <View style={styles.actionsRow}>
                 <Button
-                  title="View Details"
+                  title={t('common.details', 'View Details')}
                   onPress={() => setSelectedRx(rx)}
                   variant="outline"
                   size="sm"
@@ -167,7 +186,7 @@ export const PrescriptionsScreen: React.FC = () => {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  title="Share Prescription"
+                  title={t('prescriptions.shareRx', 'Share Prescription')}
                   onPress={() =>
                     handleShareRx(rx.id, rx.doctorName, rx.diagnosis)
                   }
@@ -194,8 +213,8 @@ export const PrescriptionsScreen: React.FC = () => {
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
                 <View>
-                  <Text style={styles.modalTitle}>Digital Prescription</Text>
-                  <Text style={styles.modalRxId}>Prescription #{selectedRx.id.slice(-8)}</Text>
+                  <Text style={styles.modalTitle}>{t('prescriptions.prescriptionDetails', 'Digital Prescription')}</Text>
+                  <Text style={styles.modalRxId}>{t('nav.prescriptions', 'Prescription')} #{selectedRx.id.slice(-8)}</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setSelectedRx(null)}
@@ -213,17 +232,17 @@ export const PrescriptionsScreen: React.FC = () => {
                   <Text style={styles.modalSpecialtyText}>
                     {selectedRx.doctorSpecialization}
                   </Text>
-                  <Text style={styles.modalDateText}>Date Issued: {selectedRx.date}</Text>
+                  <Text style={styles.modalDateText}>{t('common.date', 'Date')}: {selectedRx.date}</Text>
                 </View>
 
                 {/* Patient & Diagnosis */}
                 <View style={styles.modalInfoSection}>
                   <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Patient Name:</Text>
+                    <Text style={styles.infoLabel}>{t('appointments.patientName', 'Patient Name')}:</Text>
                     <Text style={styles.infoValue}>{selectedRx.patientName}</Text>
                   </View>
                   <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Diagnosis:</Text>
+                    <Text style={styles.infoLabel}>{t('prescriptions.diagnosis', 'Diagnosis:')}</Text>
                     <Text style={[styles.infoValue, { color: colors.primary, fontWeight: '700' }]}>
                       {selectedRx.diagnosis}
                     </Text>
@@ -232,7 +251,7 @@ export const PrescriptionsScreen: React.FC = () => {
 
                 {/* Prescribed Medications */}
                 <View style={styles.medsSection}>
-                  <Text style={styles.sectionHeading}>Prescribed Medicines</Text>
+                  <Text style={styles.sectionHeading}>{t('prescriptions.prescribedMedicines', 'Prescribed Medicines')}</Text>
                   {selectedRx.medications.map((med, idx) => (
                     <View key={idx} style={styles.medCard}>
                       <View style={styles.medCardHeader}>
@@ -251,7 +270,7 @@ export const PrescriptionsScreen: React.FC = () => {
                 {/* Doctor's Advice */}
                 {selectedRx.advice && (
                   <View style={styles.adviceCard}>
-                    <Text style={styles.adviceHeading}>Doctor's Advice / Diet Instructions</Text>
+                    <Text style={styles.adviceHeading}>{t('prescriptions.doctorAdvice', "Doctor's Advice / Diet Instructions")}</Text>
                     <Text style={styles.adviceBody}>{selectedRx.advice}</Text>
                   </View>
                 )}
@@ -262,10 +281,10 @@ export const PrescriptionsScreen: React.FC = () => {
                     <Icon name="calendar" size={14} color={colors.secondaryDark} />
                     <View style={{ flex: 1, marginLeft: 8 }}>
                       <Text style={styles.followUpTitle}>
-                        Follow-up Advised: {selectedRx.followUpDate}
+                        {t('prescriptions.followUpAdvice', 'Follow-up Advised')}: {selectedRx.followUpDate}
                       </Text>
                       <Text style={styles.followUpText}>
-                        Within {selectedRx.followUpDays} days of consultation
+                        {t('prescriptions.followUpIn', 'Follow-up in')} {selectedRx.followUpDays} {t('common.days', 'days')}
                       </Text>
                     </View>
                   </View>
@@ -275,14 +294,22 @@ export const PrescriptionsScreen: React.FC = () => {
               {/* Modal Footer */}
               <View style={styles.modalFooter}>
                 <Button
-                  title="Close"
+                  title={t('common.close', 'Close')}
                   onPress={() => setSelectedRx(null)}
                   variant="outline"
                   size="md"
-                  style={{ flex: 1 }}
+                  style={{ flex: 0.8 }}
                 />
                 <Button
-                  title="Share Prescription"
+                  title="Download PDF"
+                  onPress={() => handleDownloadRxPdf(selectedRx)}
+                  variant="outline"
+                  size="md"
+                  icon="download"
+                  style={{ flex: 1.1 }}
+                />
+                <Button
+                  title={t('prescriptions.shareRx', 'Share')}
                   onPress={() =>
                     handleShareRx(
                       selectedRx.id,
@@ -293,7 +320,7 @@ export const PrescriptionsScreen: React.FC = () => {
                   variant="primary"
                   size="md"
                   icon="receipt"
-                  style={{ flex: 1.5 }}
+                  style={{ flex: 0.9 }}
                 />
               </View>
             </View>

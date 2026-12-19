@@ -15,6 +15,7 @@ import { TIME_SLOTS } from '../../data/specialties';
 import { useApp } from '../../context/AppContext';
 import { Icon } from '../common/Icon';
 import { Badge } from '../common/Badge';
+import { useTranslation } from '../../i18n';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -44,6 +45,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
   patientGender,
   onUpdate,
 }) => {
+  const { t } = useTranslation();
   const { appointments } = useApp();
   const [calendarMonth, setCalendarMonth] = useState<Date>(new Date());
 
@@ -102,7 +104,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
     <View style={styles.container}>
       {/* 1. Date Selection Calendar */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>1. Consultation Date</Text>
+        <Text style={styles.sectionTitle}>{t('booking.selectDate', '1. Consultation Date')}</Text>
         <View style={styles.calendarContainer}>
           {/* Month Navigation Header */}
           <View style={styles.calendarHeaderRow}>
@@ -249,7 +251,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
       {/* 3. Patient Details */}
       <View style={styles.section}>
         <View style={styles.patientTypeRow}>
-          <Text style={styles.sectionTitle}>3. Patient Information</Text>
+          <Text style={styles.sectionTitle}>{t('booking.step4Title', '3. Patient Information')}</Text>
           <View style={styles.typeSwitcher}>
             <TouchableOpacity
               onPress={() => onUpdate('patientType', 'NEW')}
@@ -264,7 +266,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
                   patientType === 'NEW' && styles.typeBtnTextActive,
                 ]}
               >
-                New
+                {t('booking.newPatient', 'New')}
               </Text>
             </TouchableOpacity>
 
@@ -281,7 +283,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
                   patientType === 'EXISTING' && styles.typeBtnTextActive,
                 ]}
               >
-                Existing
+                {t('booking.followUp', 'Existing')}
               </Text>
             </TouchableOpacity>
 
@@ -298,7 +300,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
                   patientType === 'FOLLOW_UP' && styles.typeBtnTextActive,
                 ]}
               >
-                Follow-up
+                {t('booking.followUp', 'Follow-up')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -308,7 +310,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
         <View style={styles.inputGrid}>
           {/* Mobile Phone */}
           <View style={styles.fieldContainer}>
-            <Text style={styles.inputLabel}>Mobile Phone Number *</Text>
+            <Text style={styles.inputLabel}>{t('booking.patientPhoneInput', 'Mobile Phone Number *')}</Text>
             <View style={styles.inputWrapper}>
               <Text style={styles.phonePrefix}>+91</Text>
               <TextInput
@@ -325,7 +327,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
 
           {/* Full Name */}
           <View style={styles.fieldContainer}>
-            <Text style={styles.inputLabel}>Patient Full Name *</Text>
+            <Text style={styles.inputLabel}>{t('booking.patientNameInput', 'Patient Full Name *')}</Text>
             <TextInput
               value={patientName}
               onChangeText={(text) => onUpdate('patientName', text)}
@@ -338,7 +340,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
           {/* Age and Gender */}
           <View style={styles.splitRow}>
             <View style={[styles.fieldContainer, { flex: 0.8 }]}>
-              <Text style={styles.inputLabel}>Age *</Text>
+              <Text style={styles.inputLabel}>{t('booking.patientAgeInput', 'Age *')}</Text>
               <TextInput
                 value={patientAge}
                 onChangeText={(text) => onUpdate('patientAge', text)}
@@ -351,7 +353,7 @@ export const Step3SchedulePatient: React.FC<Step3Props> = ({
             </View>
 
             <View style={[styles.fieldContainer, { flex: 1.2 }]}>
-              <Text style={styles.inputLabel}>Gender *</Text>
+              <Text style={styles.inputLabel}>{t('booking.patientGenderInput', 'Gender *')}</Text>
               <View style={styles.genderRow}>
                 {(['Male', 'Female', 'Other'] as const).map((g) => {
                   const isSelected = patientGender === g;

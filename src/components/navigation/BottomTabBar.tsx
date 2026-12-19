@@ -9,6 +9,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { Icon, IconName } from '../common/Icon';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 
 export const BottomTabBar: React.FC = () => {
   const {
@@ -16,6 +17,8 @@ export const BottomTabBar: React.FC = () => {
     activeTab,
     setActiveTab,
   } = useApp();
+
+  const { t } = useTranslation();
 
   // In ADMIN role, there is NO footer tab bar; drawer sidebar navigation is used instead!
   if (activeRole === 'ADMIN') {
@@ -32,25 +35,25 @@ export const BottomTabBar: React.FC = () => {
     switch (activeRole) {
       case 'DOCTOR':
         return [
-          { key: 'home', label: 'Live Queue', icon: 'stethoscope' },
-          { key: 'appointments', label: 'Past Consulted', icon: 'user-check' },
-          { key: 'articles', label: 'Articles', icon: 'file-text' },
-          { key: 'profile', label: 'Profile', icon: 'doctor' },
+          { key: 'home', label: t('nav.liveQueue', 'Live Queue'), icon: 'stethoscope' },
+          { key: 'appointments', label: t('nav.pastConsulted', 'Past Consulted'), icon: 'user-check' },
+          { key: 'articles', label: t('nav.articles', 'Articles'), icon: 'file-text' },
+          { key: 'profile', label: t('nav.profile', 'Profile'), icon: 'doctor' },
         ];
       case 'FRONT_DESK':
         return [
-          { key: 'home', label: 'Live OPD Queue', icon: 'token' },
-          { key: 'clinics', label: 'Doctor Chambers', icon: 'stethoscope' },
-          { key: 'profile', label: 'Profile', icon: 'user' },
+          { key: 'home', label: t('nav.liveOpdQueue', 'Live OPD Queue'), icon: 'token' },
+          { key: 'clinics', label: t('nav.doctorChambers', 'Doctor Chambers'), icon: 'stethoscope' },
+          { key: 'profile', label: t('nav.profile', 'Profile'), icon: 'user' },
         ];
       case 'PATIENT':
       default:
         return [
-          { key: 'home', label: 'Home', icon: 'home' },
-          { key: 'appointments', label: 'Appointments', icon: 'calendar' },
-          { key: 'prescriptions', label: 'Prescription', icon: 'prescription' },
-          { key: 'care_services', label: 'Care Service', icon: 'activity' },
-          { key: 'profile', label: 'Profile', icon: 'user' },
+          { key: 'home', label: t('nav.home', 'Home'), icon: 'home' },
+          { key: 'appointments', label: t('nav.appointments', 'Appointments'), icon: 'calendar' },
+          { key: 'prescriptions', label: t('nav.prescriptions', 'Prescription'), icon: 'prescription' },
+          { key: 'care_services', label: t('nav.careServices', 'Care Service'), icon: 'activity' },
+          { key: 'profile', label: t('nav.profile', 'Profile'), icon: 'user' },
         ];
     }
   };

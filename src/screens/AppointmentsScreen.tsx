@@ -27,8 +27,30 @@ import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
 import { DoctorAvatar } from '../components/common/DoctorAvatar';
+import {
+  QrPaymentSection,
+  QrScreenshotFile,
+  isValidUtr12,
+} from '../components/common/QrPaymentSection';
+import { patientApi } from '../services/api';
+import { downloadAuthenticatedPdf } from '../utils/pdfDownload';
+import { useTranslation } from '../i18n';
+
+const RESCHEDULE_TIME_SLOTS = [
+  '09:30 AM',
+  '10:00 AM',
+  '10:30 AM',
+  '11:00 AM',
+  '11:30 AM',
+  '12:00 PM',
+  '05:00 PM',
+  '05:30 PM',
+  '06:00 PM',
+  '07:00 PM',
+];
 
 export const AppointmentsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeRole,
     activeDoctorId,
@@ -37,6 +59,8 @@ export const AppointmentsScreen: React.FC = () => {
     prescriptions,
     doctorPastPatients,
     cancelAppointment,
+    rescheduleAppointment,
+    discardPendingAppointment,
     queueStatuses,
     openVideoCall,
     openBookingModal,
@@ -61,6 +85,108 @@ export const AppointmentsScreen: React.FC = () => {
   const [selectedHistoryApt, setSelectedHistoryApt] = useState<Appointment | null>(null);
   const [selectedRxDetails, setSelectedRxDetails] = useState<Prescription | null>(null);
 
+  // QR Payment Proof upload/resubmit modal
+  const [proofModalApt, setProofModalApt] = useState<Appointment | null>(null);
+  const [proofUtr, setProofUtr] = useState('');
+  const [proofScreenshot, setProofScreenshot] = useState<QrScreenshotFile | null>(null);
+  const [isSubmittingProof, setIsSubmittingProof] = useState(false);
+
+  // Reschedule modal state
+  const [rescheduleModalApt, setRescheduleModalApt] = useState<Appointment | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('10:00 AM');
+  const [isRescheduling, setIsRescheduling] = useState(false);
+
+  const handleOpenRescheduleModal = (apt: Appointment) => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const aptIso = /^\d{4}-\d{2}-\d{2}/.test(apt.date || '') ? apt.date.slice(0, 10) : todayIso;
+    setRescheduleModalApt(apt);
+    setRescheduleDate(aptIso >= todayIso ? aptIso : todayIso);
+    setRescheduleSlot(RESCHEDULE_TIME_SLOTS.includes(apt.timeSlot) ? apt.timeSlot : '10:00 AM');
+  };
+
+  const handleConfirmReschedule = async () => {
+    if (!rescheduleModalApt) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rescheduleDate.trim())) {
+      Alert.alert('Invalid Date', 'Please enter a valid date in YYYY-MM-DD format.');
+      return;
+    }
+    setIsRescheduling(true);
+    try {
+      await rescheduleAppointment(rescheduleModalApt.id, rescheduleDate.trim(), rescheduleSlot);
+      setRescheduleModalApt(null);
+      Alert.alert('Rescheduled', `Appointment moved to ${rescheduleDate.trim()} at ${rescheduleSlot}.`);
+    } catch (err: any) {
+      Alert.alert('Reschedule Failed', err?.message || 'Unable to reschedule this appointment.');
+    } finally {
+      setIsRescheduling(false);
+    }
+  };
+
+  const handleDiscardPending = (apt: Appointment) => {
+    Alert.alert(
+      'Discard Pending Booking',
+      'This will cancel your unpaid/unverified slot hold so you can book a different time. Continue?',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Discard Slot',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await discardPendingAppointment(apt.id);
+              Alert.alert('Discarded', 'Pending booking slot released.');
+            } catch (err: any) {
+              Alert.alert('Error', err?.message || 'Could not discard pending booking.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleOpenProofModal = (apt: Appointment) => {
+    setProofModalApt(apt);
+    setProofUtr('');
+    setProofScreenshot(null);
+  };
+
+  const handleSubmitPaymentProof = async () => {
+    if (!proofModalApt) return;
+    const cleanUtr = proofUtr.replace(/\D/g, '').trim();
+    if (!isValidUtr12(cleanUtr)) {
+      Alert.alert('Invalid UTR', 'Please enter the exact 12-digit UPI UTR reference number.');
+      return;
+    }
+    if (!proofScreenshot) {
+      Alert.alert('Screenshot Required', 'Please upload your UPI payment confirmation screenshot.');
+      return;
+    }
+
+    setIsSubmittingProof(true);
+    try {
+      const formData = new FormData();
+      formData.append('utrNumber', cleanUtr);
+      formData.append('paymentScreenshot', {
+        uri: proofScreenshot.uri,
+        name: proofScreenshot.name,
+        type: proofScreenshot.type || 'image/jpeg',
+      } as any);
+
+      await patientApi.submitPaymentProof(proofModalApt.id, formData);
+      setProofModalApt(null);
+      Alert.alert(
+        'Payment Proof Submitted ✓',
+        'Your UTR & screenshot have been submitted. Reception will verify your payment shortly.'
+      );
+      await refreshAll();
+    } catch (err: any) {
+      Alert.alert('Submission Failed', err?.message || 'Unable to submit payment proof.');
+    } finally {
+      setIsSubmittingProof(false);
+    }
+  };
+
   // Past Patients specific modals for Doctor role (Image 1 & Image 2)
   const [selectedConsultationPatient, setSelectedConsultationPatient] = useState<PastPatient | null>(null);
   const [selectedPrescriptionPatient, setSelectedPrescriptionPatient] = useState<PastPatient | null>(null);
@@ -79,7 +205,7 @@ export const AppointmentsScreen: React.FC = () => {
   // Filter and counts for Patient / Visits view
   const allVisitsCount = roleFilteredAppointments.length;
   const activeVisitsCount = roleFilteredAppointments.filter(
-    (a) => a.status === 'CONFIRMED' || a.status === 'IN_PROGRESS' || (a.status as any) === 'SCHEDULED'
+    (a) => a.status === 'PENDING' || a.status === 'CONFIRMED' || a.status === 'IN_PROGRESS' || (a.status as any) === 'SCHEDULED'
   ).length;
   const completedVisitsCount = roleFilteredAppointments.filter((a) => a.status === 'COMPLETED').length;
   const cancelledVisitsCount = roleFilteredAppointments.filter((a) => a.status === 'CANCELLED').length;
@@ -87,7 +213,7 @@ export const AppointmentsScreen: React.FC = () => {
   const filteredPatientAppointments = roleFilteredAppointments.filter((apt) => {
     // Status Filter
     if (statusFilter === 'ACTIVE') {
-      if (apt.status !== 'CONFIRMED' && apt.status !== 'IN_PROGRESS' && (apt.status as any) !== 'SCHEDULED') {
+      if (apt.status !== 'PENDING' && apt.status !== 'CONFIRMED' && apt.status !== 'IN_PROGRESS' && (apt.status as any) !== 'SCHEDULED') {
         return false;
       }
     } else if (statusFilter === 'COMPLETED') {
@@ -228,6 +354,14 @@ export const AppointmentsScreen: React.FC = () => {
   };
 
   const handleDownloadPass = async (apt: Appointment) => {
+    if (activeRole === 'PATIENT' && apt.status !== 'PENDING') {
+      const pdfSaved = await downloadAuthenticatedPdf(
+        patientApi.getTokenDownloadPath(apt.id),
+        `SEVASADAN_TOKEN_${apt.tokenNumber}.pdf`
+      );
+      if (pdfSaved) return;
+    }
+
     const passContent = `================================================
            SEVASADAN HOSPITAL NETWORK
            DIGITAL OPD TOKEN PASS
@@ -274,9 +408,9 @@ Generated: ${new Date().toLocaleString()}
 
       if (result && result.length > 0) {
         Alert.alert(
-          '✅ Downloaded!',
+          t('common.downloaded', '✅ Downloaded!'),
           `Digital Token Pass #${apt.tokenNumber} has been downloaded and saved to your mobile storage.\n\nFile: ${result[0]?.name || fileName}`,
-          [{ text: 'OK' }]
+          [{ text: t('common.done', 'OK') }]
         );
         return;
       }
@@ -289,9 +423,9 @@ Generated: ${new Date().toLocaleString()}
           title: `SEVASADAN OPD Token Pass #${apt.tokenNumber}`,
           message: passContent,
         });
-        Alert.alert('✅ Downloaded!', `Token Pass #${apt.tokenNumber} downloaded & saved to your device!`);
+        Alert.alert(t('common.downloaded', '✅ Downloaded!'), `Token Pass #${apt.tokenNumber} downloaded & saved to your device!`);
       } catch (shareErr) {
-        Alert.alert('✅ Downloaded!', `Token Pass #${apt.tokenNumber} downloaded to device files.`);
+        Alert.alert(t('common.downloaded', '✅ Downloaded!'), `Token Pass #${apt.tokenNumber} downloaded to device files.`);
       }
     }
   };
@@ -361,12 +495,12 @@ Generated: ${new Date().toLocaleString()}
           <View style={styles.emrBadgeRow}>
             <View style={styles.emrRegistryBadge}>
               <Icon name="user-check" size={12} color="#059669" />
-              <Text style={styles.emrRegistryText}>CONSULTED PATIENTS EMR REGISTRY</Text>
+              <Text style={styles.emrRegistryText}>{t('appointments.emrRegistry', 'CONSULTED PATIENTS EMR REGISTRY')}</Text>
             </View>
           </View>
-          <Text style={styles.docPageTitle}>Past Consulted Patients</Text>
+          <Text style={styles.docPageTitle}>{t('appointments.doctorTitle', 'Past Consulted Patients')}</Text>
           <Text style={styles.docPageSub}>
-            Complete digital medical history, prescriptions, diagnosis notes, and past visits for all patients consulted by you.
+            {t('appointments.doctorSubtitle', 'Complete digital medical history, prescriptions, diagnosis notes, and past visits for all patients consulted by you.')}
           </Text>
         </View>
 
@@ -375,7 +509,7 @@ Generated: ${new Date().toLocaleString()}
           <View style={styles.docSearchBox}>
             <Icon name="search" size={14} color={colors.textMuted} />
             <TextInput
-              placeholder="Search by name, phone, diagnosis..."
+              placeholder={t('appointments.doctorSearchPlaceholder', 'Search consulted patients by name, phone or token...')}
               placeholderTextColor={colors.textLight}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -413,7 +547,7 @@ Generated: ${new Date().toLocaleString()}
                   styles.filtersBtnTextActive,
               ]}
             >
-              Filters
+              {t('common.filters', 'Filters')}
             </Text>
             <Icon
               name="chevron-down"
@@ -435,7 +569,7 @@ Generated: ${new Date().toLocaleString()}
               <Icon name="user" size={14} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.docKpiLabel}>TOTAL PATIENTS CONSULTED</Text>
+              <Text style={styles.docKpiLabel}>{t('appointments.totalPatients', 'TOTAL PATIENTS CONSULTED')}</Text>
               <Text style={[styles.docKpiVal, { color: '#047857' }]}>
                 {totalPatientsCount}
               </Text>
@@ -448,7 +582,7 @@ Generated: ${new Date().toLocaleString()}
               <Icon name="check-circle" size={14} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.docKpiLabel}>COMPLETED OPD TOKENS</Text>
+              <Text style={styles.docKpiLabel}>{t('appointments.completedTokens', 'COMPLETED OPD TOKENS')}</Text>
               <Text style={[styles.docKpiVal, { color: '#1E40AF' }]}>
                 {completedTokensCount}
               </Text>
@@ -461,23 +595,23 @@ Generated: ${new Date().toLocaleString()}
           {isSyncing && doctorPastList.length === 0 ? (
             <View style={[styles.emptyContainer, { paddingVertical: 40 }]}>
               <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={[styles.emptyTitle, { marginTop: 14 }]}>Loading Consulted Patients...</Text>
+              <Text style={[styles.emptyTitle, { marginTop: 14 }]}>{t('appointments.loadingConsulted', 'Loading Consulted Patients...')}</Text>
               <Text style={styles.emptySub}>
-                Fetching patient consultation records from hospital server...
+                {t('appointments.fetchingConsulted', 'Fetching patient consultation records from hospital server...')}
               </Text>
             </View>
           ) : filteredDoctorList.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Icon name="user-check" size={32} color={colors.textLight} />
-              <Text style={styles.emptyTitle}>No Consulted Patients Found</Text>
+              <Text style={styles.emptyTitle}>{t('appointments.noConsulted', 'No Consulted Patients Found')}</Text>
               <Text style={styles.emptySub}>
-                Try adjusting your search keywords or filter criteria.
+                {t('appointments.adjustSearch', 'Try adjusting your search keywords or filter criteria.')}
               </Text>
             </View>
           ) : (
             filteredDoctorList.map((patient) => {
               const initials = getInitials(patient.patientName);
-              const visitText = `${patient.totalConsultations} recorded visit${patient.totalConsultations > 1 ? 's' : ''}`;
+              const visitText = `${patient.totalConsultations} ${t('common.records', 'recorded visit')}${patient.totalConsultations > 1 ? 's' : ''}`;
               const latestConsult = patient.consultationHistory[0] || {};
               const latestDiag = latestConsult.diagnosis || latestConsult.prescription?.diagnosis || 'General Checkup';
               const latestDateStr = formatVisitDateWithAgo(patient.lastConsultationDate || latestConsult.appointmentDate);
@@ -492,7 +626,7 @@ Generated: ${new Date().toLocaleString()}
                     <View style={{ flex: 1 }}>
                       <Text style={styles.patientFullName}>{patient.patientName}</Text>
                       <Text style={styles.patientSubInfo}>
-                        {patient.patientAge} years , {patient.patientGender || 'N/A'} • {patient.patientPhone && patient.patientPhone !== 'N/A' ? `+91 ${patient.patientPhone}` : patient.clinicName || 'Rajgarh Branch'}
+                        {patient.patientAge} {t('common.years', 'years')} , {patient.patientGender || 'N/A'} • {patient.patientPhone && patient.patientPhone !== 'N/A' ? `+91 ${patient.patientPhone}` : patient.clinicName || 'Rajgarh Branch'}
                       </Text>
                     </View>
                     <View style={styles.visitPill}>
@@ -503,7 +637,7 @@ Generated: ${new Date().toLocaleString()}
                   {/* Middle Diagnosis & Date Box */}
                   <View style={styles.diagnosisSection}>
                     <View style={styles.diagLabelDateRow}>
-                      <Text style={styles.diagLabelSmall}>Diagnosis</Text>
+                      <Text style={styles.diagLabelSmall}>{t('prescriptions.diagnosisLabel', 'Diagnosis')}</Text>
                       <Text style={styles.diagDateSmall}>{latestDateStr}</Text>
                     </View>
                     <Text style={styles.diagValueBold}>{latestDiag}</Text>
@@ -516,7 +650,7 @@ Generated: ${new Date().toLocaleString()}
                       onPress={() => setSelectedConsultationPatient(patient)}
                       activeOpacity={0.8}
                     >
-                      <Text style={styles.btnViewHistoryText}>View full history</Text>
+                      <Text style={styles.btnViewHistoryText}>{t('appointments.viewFullHistory', 'View full history')}</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -524,7 +658,7 @@ Generated: ${new Date().toLocaleString()}
                       onPress={() => setSelectedPrescriptionPatient(patient)}
                       activeOpacity={0.8}
                     >
-                      <Text style={styles.btnPrevRxText}>Previous Rx</Text>
+                      <Text style={styles.btnPrevRxText}>{t('appointments.previousRx', 'Previous Rx')}</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -546,9 +680,9 @@ Generated: ${new Date().toLocaleString()}
                 {/* Header */}
                 <View style={styles.cleanModalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cleanModalPreTitle}>CONSULTATION HISTORY</Text>
+                    <Text style={styles.cleanModalPreTitle}>{t('appointments.consultationHistory', 'CONSULTATION HISTORY')}</Text>
                     <Text style={styles.cleanModalMainTitle}>
-                      {selectedConsultationPatient.patientName} — {selectedConsultationPatient.totalConsultations} recorded visit{selectedConsultationPatient.totalConsultations > 1 ? 's' : ''}
+                      {selectedConsultationPatient.patientName} — {selectedConsultationPatient.totalConsultations} {t('common.records', 'recorded visit')}{selectedConsultationPatient.totalConsultations > 1 ? 's' : ''}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -575,7 +709,7 @@ Generated: ${new Date().toLocaleString()}
                         {/* Timeline Content */}
                         <View style={styles.timelineContentCol}>
                           <Text style={styles.timelineDateHeader}>
-                            {formatVisitDateWithAgo(visit.appointmentDate)} · Token #{visit.tokenNumber || 1}
+                            {formatVisitDateWithAgo(visit.appointmentDate)} · {t('common.token', 'Token')} #{visit.tokenNumber || 1}
                           </Text>
                           <Text style={styles.timelineDiagnosisText}>
                             {visit.diagnosis || visit.prescription?.diagnosis || 'General Checkup'}
@@ -593,7 +727,7 @@ Generated: ${new Date().toLocaleString()}
                     style={styles.cleanModalCloseBtn}
                     activeOpacity={0.8}
                   >
-                    <Text style={styles.cleanModalCloseBtnText}>Close</Text>
+                    <Text style={styles.cleanModalCloseBtnText}>{t('common.close', 'Close')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -614,9 +748,9 @@ Generated: ${new Date().toLocaleString()}
                 {/* Header */}
                 <View style={styles.cleanModalHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cleanModalPreTitle}>PRESCRIPTION HISTORY</Text>
+                    <Text style={styles.cleanModalPreTitle}>{t('appointments.prescriptionHistory', 'PRESCRIPTION HISTORY')}</Text>
                     <Text style={styles.cleanModalMainTitle}>
-                      {selectedPrescriptionPatient.patientName} — {selectedPrescriptionPatient.totalConsultations} recorded visit{selectedPrescriptionPatient.totalConsultations > 1 ? 's' : ''}
+                      {selectedPrescriptionPatient.patientName} — {selectedPrescriptionPatient.totalConsultations} {t('common.records', 'recorded visit')}{selectedPrescriptionPatient.totalConsultations > 1 ? 's' : ''}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -640,7 +774,7 @@ Generated: ${new Date().toLocaleString()}
                           {formatVisitDateWithAgo(visit.appointmentDate)}
                         </Text>
                         <Text style={styles.rxHistoryDiagnosisText}>
-                          <Text style={{ fontWeight: '700', color: '#475569' }}>Diagnosis: </Text>
+                          <Text style={{ fontWeight: '700', color: '#475569' }}>{t('prescriptions.diagnosis', 'Diagnosis:')} </Text>
                           {diag}
                         </Text>
 
@@ -660,13 +794,13 @@ Generated: ${new Date().toLocaleString()}
                           </View>
                         ) : (
                           <Text style={styles.rxHistoryEmptyMeds}>
-                            No medicines prescribed at this visit.
+                            {t('prescriptions.noMedsAtVisit', 'No medicines prescribed at this visit.')}
                           </Text>
                         )}
 
                         {adviceList.length > 0 && adviceList[0] !== '' && (
                           <Text style={styles.rxHistoryAdviceText}>
-                            <Text style={{ fontWeight: '700' }}>Advice: </Text>
+                            <Text style={{ fontWeight: '700' }}>{t('prescriptions.advice', 'Advice:')} </Text>
                             {adviceList.join(', ')}
                           </Text>
                         )}
@@ -682,7 +816,7 @@ Generated: ${new Date().toLocaleString()}
                     style={styles.cleanModalCloseBtn}
                     activeOpacity={0.8}
                   >
-                    <Text style={styles.cleanModalCloseBtnText}>Close</Text>
+                    <Text style={styles.cleanModalCloseBtnText}>{t('common.close', 'Close')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -700,26 +834,26 @@ Generated: ${new Date().toLocaleString()}
           <View style={styles.filterModalOverlay}>
             <View style={styles.filterModalBox}>
               <View style={styles.filterModalHeader}>
-                <Text style={styles.filterModalTitle}>Filter patients</Text>
+                <Text style={styles.filterModalTitle}>{t('appointments.filterPatients', 'Filter patients')}</Text>
                 <TouchableOpacity
                   onPress={() => {
                     setFilterPeriod('ANY');
                     setFilterVisitType('ALL');
                   }}
                 >
-                  <Text style={styles.clearAllText}>Clear all</Text>
+                  <Text style={styles.clearAllText}>{t('appointments.clearAll', 'Clear all')}</Text>
                 </TouchableOpacity>
               </View>
 
               {/* Consultation Period Section */}
               <View style={styles.filterSection}>
-                <Text style={styles.filterSectionTitle}>consultation period</Text>
+                <Text style={styles.filterSectionTitle}>{t('appointments.consultationPeriod', 'consultation period')}</Text>
                 <View style={styles.chipsWrap}>
                   {[
-                    { key: 'ANY' as const, label: 'Any time' },
-                    { key: '7_DAYS' as const, label: 'Last 7 days' },
-                    { key: '30_DAYS' as const, label: 'Last 30 days' },
-                    { key: '3_MONTHS' as const, label: 'Last 3 months' },
+                    { key: 'ANY' as const, label: t('appointments.anyTime', 'Any time') },
+                    { key: '7_DAYS' as const, label: t('appointments.last7Days', 'Last 7 days') },
+                    { key: '30_DAYS' as const, label: t('appointments.last30Days', 'Last 30 days') },
+                    { key: '3_MONTHS' as const, label: t('appointments.last3Months', 'Last 3 months') },
                   ].map((p) => (
                     <TouchableOpacity
                       key={p.key}
@@ -745,12 +879,12 @@ Generated: ${new Date().toLocaleString()}
 
               {/* Visit Type Section */}
               <View style={styles.filterSection}>
-                <Text style={styles.filterSectionTitle}>Visit type</Text>
+                <Text style={styles.filterSectionTitle}>{t('appointments.visitType', 'Visit type')}</Text>
                 <View style={styles.chipsWrap}>
                   {[
-                    { key: 'ALL' as const, label: 'All patients' },
-                    { key: 'OFFLINE' as const, label: 'Clinic Visit (Offline)' },
-                    { key: 'ONLINE' as const, label: 'Online consultation' },
+                    { key: 'ALL' as const, label: t('appointments.allPatients', 'All patients') },
+                    { key: 'OFFLINE' as const, label: t('appointments.clinicVisitOffline', 'Clinic Visit (Offline)') },
+                    { key: 'ONLINE' as const, label: t('appointments.onlineConsultation', 'Online consultation') },
                   ].map((v) => (
                     <TouchableOpacity
                       key={v.key}
@@ -785,14 +919,14 @@ Generated: ${new Date().toLocaleString()}
                   }}
                   style={styles.btnResetFilter}
                 >
-                  <Text style={styles.btnResetFilterText}>Reset</Text>
+                  <Text style={styles.btnResetFilterText}>{t('common.reset', 'Reset')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={() => setIsFilterModalOpen(false)}
                   style={styles.btnShowResults}
                 >
-                  <Text style={styles.btnShowResultsText}>Show results</Text>
+                  <Text style={styles.btnShowResultsText}>{t('appointments.showResults', 'Show results')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -821,9 +955,9 @@ Generated: ${new Date().toLocaleString()}
     >
       <View style={styles.screenHeaderRow}>
         <View>
-          <Text style={styles.screenHeaderTitle}>My Hospital Visits</Text>
+          <Text style={styles.screenHeaderTitle}>{t('appointments.title', 'My Hospital Visits')}</Text>
           <Text style={styles.screenHeaderSubtitle}>
-            Your scheduled appointments & tokens
+            {t('appointments.subtitle', 'Your scheduled appointments & tokens')}
           </Text>
         </View>
         {activeRole === 'PATIENT' && (
@@ -833,7 +967,7 @@ Generated: ${new Date().toLocaleString()}
             activeOpacity={0.8}
           >
             <Icon name="plus" size={13} color={colors.white} />
-            <Text style={styles.bookNewBtnText}>Book Visit</Text>
+            <Text style={styles.bookNewBtnText}>{t('appointments.bookVisit', 'Book Visit')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -843,7 +977,7 @@ Generated: ${new Date().toLocaleString()}
         <Icon name="search" size={14} color={colors.textMuted} />
         <TextInput
           style={styles.aptSearchInput}
-          placeholder="Search appointment..."
+          placeholder={t('appointments.searchPlaceholder', 'Search appointment...')}
           placeholderTextColor="#94A3B8"
           value={patientSearchQuery}
           onChangeText={setPatientSearchQuery}
@@ -867,10 +1001,10 @@ Generated: ${new Date().toLocaleString()}
           contentContainerStyle={styles.aptFilterTabsScroll}
         >
           {[
-            { key: 'ALL', label: 'All Appointments', count: allVisitsCount },
-            { key: 'ACTIVE', label: 'Active / Confirmed', count: activeVisitsCount },
-            { key: 'COMPLETED', label: 'Completed', count: completedVisitsCount },
-            { key: 'CANCELLED', label: 'Cancelled', count: cancelledVisitsCount },
+            { key: 'ALL', label: t('appointments.allVisits', 'All Appointments'), count: allVisitsCount },
+            { key: 'ACTIVE', label: t('appointments.activeTokens', 'Active / Confirmed'), count: activeVisitsCount },
+            { key: 'COMPLETED', label: t('appointments.completed', 'Completed'), count: completedVisitsCount },
+            { key: 'CANCELLED', label: t('appointments.cancelled', 'Cancelled'), count: cancelledVisitsCount },
           ].map((tab) => {
             const isActive = statusFilter === tab.key;
             return (
@@ -919,9 +1053,9 @@ Generated: ${new Date().toLocaleString()}
         {isSyncing && roleFilteredAppointments.length === 0 ? (
           <View style={[styles.patientEmptyBox, { paddingVertical: 40 }]}>
             <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.patientEmptyTitle, { marginTop: 14 }]}>Loading Appointments...</Text>
+            <Text style={[styles.patientEmptyTitle, { marginTop: 14 }]}>{t('appointments.loadingVisits', 'Loading Appointments...')}</Text>
             <Text style={styles.patientEmptySub}>
-              Fetching your hospital consultations & OPD tokens from server...
+              {t('appointments.fetchingVisits', 'Fetching your hospital consultations & OPD tokens from server...')}
             </Text>
           </View>
         ) : roleFilteredAppointments.length === 0 ? (
@@ -929,12 +1063,12 @@ Generated: ${new Date().toLocaleString()}
             <View style={styles.patientEmptyIconWrap}>
               <Icon name="calendar" size={32} color={colors.primary} />
             </View>
-            <Text style={styles.patientEmptyTitle}>No Scheduled Visits</Text>
+            <Text style={styles.patientEmptyTitle}>{t('appointments.noVisits', 'No Scheduled Visits')}</Text>
             <Text style={styles.patientEmptySub}>
-              Book fast doctor OPD chamber tokens or tele-consultations with our specialists in 3 simple steps.
+              {t('appointments.noVisitsSub', 'Book fast doctor OPD chamber tokens or tele-consultations with our specialists in 3 simple steps.')}
             </Text>
             <Button
-              title="Book New Appointment"
+              title={t('appointments.bookNew', 'Book New Appointment')}
               onPress={() => openBookingModal()}
               variant="primary"
               size="md"
@@ -945,12 +1079,12 @@ Generated: ${new Date().toLocaleString()}
         ) : filteredPatientAppointments.length === 0 ? (
           <View style={styles.aptNoMatchesBox}>
             <Icon name="search" size={28} color={colors.textMuted} />
-            <Text style={styles.aptNoMatchesTitle}>No matching appointments</Text>
+            <Text style={styles.aptNoMatchesTitle}>{t('appointments.noMatches', 'No matching appointments')}</Text>
             <Text style={styles.aptNoMatchesSub}>
-              Try adjusting your search query or selecting another status filter tab.
+              {t('appointments.adjustSearchQuery', 'Try adjusting your search query or selecting another status filter tab.')}
             </Text>
             <Button
-              title="Clear Filters"
+              title={t('appointments.clearFilters', 'Clear Filters')}
               onPress={() => {
                 setPatientSearchQuery('');
                 setStatusFilter('ALL');
@@ -962,6 +1096,7 @@ Generated: ${new Date().toLocaleString()}
           </View>
         ) : (
           filteredPatientAppointments.map((apt) => {
+            const isPending = apt.status === 'PENDING';
             const isConfirmed = apt.status === 'CONFIRMED';
             const isInProgress = apt.status === 'IN_PROGRESS';
             const isCompleted = apt.status === 'COMPLETED';
@@ -995,22 +1130,26 @@ Generated: ${new Date().toLocaleString()}
                         isVideo ? styles.modeBadgeTextVideo : styles.modeBadgeTextClinic,
                       ]}
                     >
-                      {isVideo ? 'Video Consult' : 'Hospital Visit'}
+                      {isVideo ? t('appointments.teleOpdVideo', 'Video Consult') : t('appointments.inHospitalOpd', 'Hospital Visit')}
                     </Text>
                   </View>
 
                   <Badge
                     label={
-                      isConfirmed
-                        ? 'Confirmed'
+                      isPending
+                        ? t('common.pending', 'Pending Verify')
+                        : isConfirmed
+                        ? t('common.confirmed', 'Confirmed')
                         : isInProgress
-                        ? 'In Progress'
+                        ? t('common.inProgress', 'In Progress')
                         : isCompleted
-                        ? 'Completed'
-                        : 'Cancelled'
+                        ? t('common.completed', 'Completed')
+                        : t('common.cancelled', 'Cancelled')
                     }
                     variant={
-                      isConfirmed
+                      isPending
+                        ? 'warning'
+                        : isConfirmed
                         ? 'primary'
                         : isInProgress
                         ? 'accent'
@@ -1045,7 +1184,7 @@ Generated: ${new Date().toLocaleString()}
 
                   {/* Token Box */}
                   <View style={styles.tokenHighlightBox}>
-                    <Text style={styles.tokenHighlightLabel}>TOKEN</Text>
+                    <Text style={styles.tokenHighlightLabel}>{t('common.token', 'TOKEN')}</Text>
                     <Text style={styles.tokenHighlightValue}>{apt.tokenNumber}</Text>
                   </View>
                 </View>
@@ -1055,7 +1194,7 @@ Generated: ${new Date().toLocaleString()}
                   <View style={styles.aptPatientLeft}>
                     <Icon name="user" size={12} color={colors.primary} />
                     <Text style={styles.aptPatientNameText}>
-                      Patient: <Text style={{ fontWeight: 'bold' }}>{apt.patientName}</Text>
+                      {t('common.patient', 'Patient')}: <Text style={{ fontWeight: 'bold' }}>{apt.patientName}</Text>
                     </Text>
                   </View>
                   <View style={styles.aptFeeBadge}>
@@ -1063,8 +1202,96 @@ Generated: ${new Date().toLocaleString()}
                   </View>
                 </View>
 
+                {/* QR Payment Status Strip if Pending / Verifying / Rejected */}
+                {(apt.paymentStatus === 'PROOF_SUBMITTED' ||
+                  apt.paymentStatus === 'REJECTED' ||
+                  (apt.paymentStatus === 'PENDING' && apt.status !== 'CANCELLED')) && (
+                  <View
+                    style={[
+                      styles.qrStatusStrip,
+                      apt.paymentStatus === 'REJECTED'
+                        ? styles.qrStatusStripRejected
+                        : apt.paymentStatus === 'PROOF_SUBMITTED'
+                        ? styles.qrStatusStripSubmitted
+                        : styles.qrStatusStripPending,
+                    ]}
+                  >
+                    <Icon
+                      name={
+                        apt.paymentStatus === 'REJECTED'
+                          ? 'alert'
+                          : apt.paymentStatus === 'PROOF_SUBMITTED'
+                          ? 'clock'
+                          : 'receipt'
+                      }
+                      size={12}
+                      color={
+                        apt.paymentStatus === 'REJECTED'
+                          ? '#DC2626'
+                          : apt.paymentStatus === 'PROOF_SUBMITTED'
+                          ? '#D97706'
+                          : '#0284C7'
+                      }
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.qrStatusText,
+                          apt.paymentStatus === 'REJECTED' && { color: '#991B1B' },
+                          apt.paymentStatus === 'PROOF_SUBMITTED' && { color: '#92400E' },
+                        ]}
+                      >
+                        {apt.paymentStatus === 'PROOF_SUBMITTED'
+                          ? `QR Payment Verifying${apt.utrNumber ? ` (UTR: ${apt.utrNumber})` : ''}`
+                          : apt.paymentStatus === 'REJECTED'
+                          ? `Payment Rejected${apt.payment?.rejectReason ? `: ${apt.payment.rejectReason}` : ''}`
+                          : 'Payment Pending — Pay via UPI QR or at Counter'}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
                 {/* 4. Action Buttons (Join Video only shown when appointment date is TODAY) */}
                 <View style={styles.aptActionsRow}>
+                  {activeRole === 'PATIENT' &&
+                    (apt.paymentStatus === 'PENDING' || apt.paymentStatus === 'REJECTED') &&
+                    apt.status !== 'CANCELLED' && (
+                      <TouchableOpacity
+                        style={styles.aptBtnQrProof}
+                        onPress={() => handleOpenProofModal(apt)}
+                        activeOpacity={0.85}
+                      >
+                        <Icon name="shield-check" size={13} color={colors.white} />
+                        <Text style={styles.aptBtnVideoText}>
+                          {apt.paymentStatus === 'REJECTED' ? 'Re-upload QR Proof' : 'Pay via QR'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                  {activeRole === 'PATIENT' && apt.status === 'PENDING' && (
+                    <TouchableOpacity
+                      style={styles.aptBtnDiscard}
+                      onPress={() => handleDiscardPending(apt)}
+                      activeOpacity={0.85}
+                    >
+                      <Icon name="close" size={13} color="#DC2626" />
+                      <Text style={styles.aptBtnDiscardText}>Discard</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {activeRole === 'PATIENT' &&
+                    apt.status === 'CONFIRMED' &&
+                    apt.paymentStatus === 'VERIFIED' && (
+                      <TouchableOpacity
+                        style={styles.aptBtnReschedule}
+                        onPress={() => handleOpenRescheduleModal(apt)}
+                        activeOpacity={0.85}
+                      >
+                        <Icon name="calendar" size={13} color="#0369A1" />
+                        <Text style={styles.aptBtnRescheduleText}>Reschedule</Text>
+                      </TouchableOpacity>
+                    )}
+
                   {canJoinVideoToday && (
                     <TouchableOpacity
                       style={styles.aptBtnVideo}
@@ -1072,7 +1299,7 @@ Generated: ${new Date().toLocaleString()}
                       activeOpacity={0.85}
                     >
                       <Icon name="video" size={13} color={colors.white} />
-                      <Text style={styles.aptBtnVideoText}>Join Video Call</Text>
+                      <Text style={styles.aptBtnVideoText}>{t('appointments.joinVideoCall', 'Join Video Call')}</Text>
                     </TouchableOpacity>
                   )}
 
@@ -1085,7 +1312,7 @@ Generated: ${new Date().toLocaleString()}
                     activeOpacity={0.8}
                   >
                     <Icon name="receipt" size={13} color={colors.primary} />
-                    <Text style={styles.aptBtnPassText}>View Token Pass</Text>
+                    <Text style={styles.aptBtnPassText}>{t('appointments.tokenPass', 'View Token Pass')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1107,7 +1334,7 @@ Generated: ${new Date().toLocaleString()}
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderLeft}>
                   <Icon name="receipt" size={18} color={colors.primary} />
-                  <Text style={styles.modalTitle}>Official OPD Token Pass</Text>
+                  <Text style={styles.modalTitle}>{t('appointments.officialTokenPass', 'Official OPD Token Pass')}</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setSelectedAptDetails(null)}
@@ -1123,21 +1350,21 @@ Generated: ${new Date().toLocaleString()}
               >
                 {/* Hospital Header Pass Box */}
                 <View style={styles.passHospitalBox}>
-                  <Text style={styles.passHospitalTitle}>SEVASADAN HOSPITAL NETWORK</Text>
+                  <Text style={styles.passHospitalTitle}>{t('common.hospitalNetwork', 'SEVASADAN HOSPITAL NETWORK')}</Text>
                   <Text style={styles.passHospitalSub}>
-                    {selectedAptDetails.clinicName} • Verified Digital OPD Token Pass
+                    {selectedAptDetails.clinicName} • {t('appointments.verifiedDigitalPass', 'Verified Digital OPD Token Pass')}
                   </Text>
                 </View>
 
                 {/* Big Token Number Display */}
                 <View style={styles.passTokenDisplayBox}>
-                  <Text style={styles.passTokenLabel}>ASSIGNED TOKEN NUMBER</Text>
+                  <Text style={styles.passTokenLabel}>{t('appointments.assignedToken', 'ASSIGNED TOKEN NUMBER')}</Text>
                   <Text style={styles.passTokenBigText}>{selectedAptDetails.tokenNumber}</Text>
                   <Badge
                     label={
                       selectedAptDetails.consultationMode === 'ONLINE_VIDEO'
-                        ? 'Tele-OPD Video Consult'
-                        : 'In-Hospital Chamber OPD'
+                        ? t('appointments.teleOpdVideo', 'Tele-OPD Video Consult')
+                        : t('appointments.inHospitalOpd', 'In-Hospital Chamber OPD')
                     }
                     variant={selectedAptDetails.consultationMode === 'ONLINE_VIDEO' ? 'accent' : 'primary'}
                     size="sm"
@@ -1147,25 +1374,46 @@ Generated: ${new Date().toLocaleString()}
                 {/* Pass Details Table */}
                 <View style={styles.passTable}>
                   <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Patient Name</Text>
+                    <Text style={styles.passTableKey}>{t('appointments.patientName', 'Patient Name')}</Text>
                     <Text style={styles.passTableVal}>{selectedAptDetails.patientName}</Text>
                   </View>
                   <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Consulting Doctor</Text>
+                    <Text style={styles.passTableKey}>{t('appointments.doctorName', 'Consulting Doctor')}</Text>
                     <Text style={styles.passTableVal}>{selectedAptDetails.doctorName}</Text>
                   </View>
                   <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Date & Slot</Text>
+                    <Text style={styles.passTableKey}>{t('appointments.appointmentDate', 'Date & Slot')}</Text>
                     <Text style={styles.passTableVal}>{formatAppDate(selectedAptDetails.date)} at {selectedAptDetails.timeSlot}</Text>
                   </View>
                   <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Hospital Center</Text>
+                    <Text style={styles.passTableKey}>{t('appointments.hospitalBranch', 'Hospital Center')}</Text>
                     <Text style={styles.passTableVal}>{selectedAptDetails.clinicName}</Text>
                   </View>
                   <View style={styles.passTableRow}>
-                    <Text style={styles.passTableKey}>Payment Status</Text>
-                    <Text style={[styles.passTableVal, { color: '#16A34A', fontWeight: 'bold' }]}>
-                      PAID (₹{selectedAptDetails.feePaid})
+                    <Text style={styles.passTableKey}>{t('appointments.paymentStatus', 'Payment Status')}</Text>
+                    <Text
+                      style={[
+                        styles.passTableVal,
+                        {
+                          color:
+                            selectedAptDetails.paymentStatus === 'PROOF_SUBMITTED'
+                              ? '#D97706'
+                              : selectedAptDetails.paymentStatus === 'REJECTED'
+                              ? '#DC2626'
+                              : selectedAptDetails.paymentStatus === 'PENDING'
+                              ? '#0284C7'
+                              : '#16A34A',
+                          fontWeight: 'bold',
+                        },
+                      ]}
+                    >
+                      {selectedAptDetails.paymentStatus === 'PROOF_SUBMITTED'
+                        ? `VERIFYING QR (₹${selectedAptDetails.feePaid})`
+                        : selectedAptDetails.paymentStatus === 'REJECTED'
+                        ? `REJECTED (₹${selectedAptDetails.feePaid})`
+                        : selectedAptDetails.paymentStatus === 'PENDING'
+                        ? `PENDING (₹${selectedAptDetails.feePaid})`
+                        : `${t('common.paid', 'PAID')} (₹${selectedAptDetails.feePaid})`}
                     </Text>
                   </View>
                 </View>
@@ -1184,7 +1432,7 @@ Generated: ${new Date().toLocaleString()}
               <View style={styles.modalFooter}>
 
                 <Button
-                  title="Download"
+                  title={t('appointments.downloadToken', 'Download')}
                   onPress={() => handleDownloadPass(selectedAptDetails)}
                   variant="outline"
                   size="md"
@@ -1194,7 +1442,7 @@ Generated: ${new Date().toLocaleString()}
                 {isAppointmentToday(selectedAptDetails.date) &&
                 selectedAptDetails.consultationMode === 'ONLINE_VIDEO' ? (
                   <Button
-                    title="Join Video"
+                    title={t('appointments.joinVideoCall', 'Join Video')}
                     onPress={() => {
                       const apt = selectedAptDetails;
                       setSelectedAptDetails(null);
@@ -1207,7 +1455,7 @@ Generated: ${new Date().toLocaleString()}
                   />
                 ) : (
                   <Button
-                    title="Done"
+                    title={t('common.done', 'Done')}
                     onPress={() => setSelectedAptDetails(null)}
                     variant="primary"
                     size="md"
@@ -1215,6 +1463,178 @@ Generated: ${new Date().toLocaleString()}
                     style={{ flex: 1 }}
                   />
                 )}
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
+
+      {/* Reschedule Appointment Modal */}
+      {rescheduleModalApt && (
+        <Modal
+          visible={!!rescheduleModalApt}
+          animationType="slide"
+          transparent
+          onRequestClose={() => setRescheduleModalApt(null)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContainer}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalHeaderLeft}>
+                  <Icon name="calendar" size={18} color={colors.primary} />
+                  <Text style={styles.modalTitle}>Reschedule Consultation</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setRescheduleModalApt(null)}
+                  style={styles.modalCloseBtn}
+                  disabled={isRescheduling}
+                >
+                  <Icon name="close" size={16} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+                <Text style={styles.rescheduleHint}>
+                  {rescheduleModalApt.doctorName} • Token #{rescheduleModalApt.tokenNumber}
+                </Text>
+                <Text style={styles.rescheduleLabel}>New Date (YYYY-MM-DD)</Text>
+                <TextInput
+                  value={rescheduleDate}
+                  onChangeText={setRescheduleDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor="#64748B"
+                  style={styles.rescheduleInput}
+                />
+                <View style={styles.rescheduleQuickDates}>
+                  {[0, 1, 2, 3].map((offset) => {
+                    const d = new Date();
+                    d.setDate(d.getDate() + offset);
+                    const iso = d.toISOString().split('T')[0];
+                    const lbl = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow' : iso;
+                    return (
+                      <TouchableOpacity
+                        key={iso}
+                        style={[
+                          styles.rescheduleChip,
+                          rescheduleDate === iso && styles.rescheduleChipActive,
+                        ]}
+                        onPress={() => setRescheduleDate(iso)}
+                      >
+                        <Text
+                          style={[
+                            styles.rescheduleChipText,
+                            rescheduleDate === iso && styles.rescheduleChipTextActive,
+                          ]}
+                        >
+                          {lbl}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.rescheduleLabel}>Select OPD Time Slot</Text>
+                <View style={styles.rescheduleSlotsGrid}>
+                  {RESCHEDULE_TIME_SLOTS.map((slot) => (
+                    <TouchableOpacity
+                      key={slot}
+                      style={[
+                        styles.rescheduleChip,
+                        rescheduleSlot === slot && styles.rescheduleChipActive,
+                      ]}
+                      onPress={() => setRescheduleSlot(slot)}
+                    >
+                      <Text
+                        style={[
+                          styles.rescheduleChipText,
+                          rescheduleSlot === slot && styles.rescheduleChipTextActive,
+                        ]}
+                      >
+                        {slot}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+
+              <View style={styles.modalFooter}>
+                <Button
+                  title={t('common.cancel', 'Cancel')}
+                  onPress={() => setRescheduleModalApt(null)}
+                  variant="outline"
+                  size="md"
+                  style={{ flex: 0.8 }}
+                  disabled={isRescheduling}
+                />
+                <Button
+                  title="Confirm Reschedule"
+                  onPress={handleConfirmReschedule}
+                  variant="primary"
+                  size="md"
+                  loading={isRescheduling}
+                  disabled={isRescheduling}
+                  style={{ flex: 1.2 }}
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
+
+      {/* QR Payment Proof Submit / Resubmit Modal */}
+      {proofModalApt && (
+        <Modal
+          visible={!!proofModalApt}
+          animationType="slide"
+          transparent
+          onRequestClose={() => setProofModalApt(null)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContainer}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalHeaderLeft}>
+                  <Icon name="shield-check" size={18} color={colors.primary} />
+                  <Text style={styles.modalTitle}>Submit UPI QR Payment Proof</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setProofModalApt(null)}
+                  style={styles.modalCloseBtn}
+                  disabled={isSubmittingProof}
+                >
+                  <Icon name="close" size={16} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <QrPaymentSection
+                  amount={proofModalApt.feePaid}
+                  utrNumber={proofUtr}
+                  onChangeUtr={setProofUtr}
+                  screenshot={proofScreenshot}
+                  onChangeScreenshot={setProofScreenshot}
+                  title={`${proofModalApt.doctorName} • ${proofModalApt.timeSlot}`}
+                />
+              </ScrollView>
+
+              <View style={styles.modalFooter}>
+                <Button
+                  title={t('common.cancel', 'Cancel')}
+                  onPress={() => setProofModalApt(null)}
+                  variant="outline"
+                  size="md"
+                  style={{ flex: 0.8 }}
+                  disabled={isSubmittingProof}
+                />
+                <Button
+                  title="Submit Proof"
+                  onPress={handleSubmitPaymentProof}
+                  variant="primary"
+                  size="md"
+                  icon="check"
+                  loading={isSubmittingProof}
+                  disabled={isSubmittingProof}
+                  style={{ flex: 1.2 }}
+                />
               </View>
             </View>
           </View>
@@ -2506,5 +2926,131 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#059669',
     marginTop: 6,
+  },
+  qrStatusStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  qrStatusStripSubmitted: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  qrStatusStripRejected: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  qrStatusStripPending: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#BAE6FD',
+  },
+  qrStatusText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#0369A1',
+  },
+  aptBtnQrProof: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#0D9488',
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
+  aptBtnDiscard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
+  aptBtnDiscardText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  aptBtnReschedule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
+  aptBtnRescheduleText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0369A1',
+  },
+  rescheduleHint: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 10,
+  },
+  rescheduleLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#475569',
+    marginTop: 8,
+    marginBottom: 6,
+  },
+  rescheduleInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#0F172A',
+    backgroundColor: '#F8FAFC',
+  },
+  rescheduleQuickDates: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+    marginBottom: 6,
+  },
+  rescheduleSlotsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  rescheduleChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  rescheduleChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  rescheduleChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  rescheduleChipTextActive: {
+    color: '#FFFFFF',
   },
 });

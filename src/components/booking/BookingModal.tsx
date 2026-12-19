@@ -31,11 +31,17 @@ import {
   Appointment,
 } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { patientApi } from '../../services/api';
 import { Icon } from '../common/Icon';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { DoctorAvatar } from '../common/DoctorAvatar';
+import {
+  QrPaymentSection,
+  QrScreenshotFile,
+  isValidUtr12,
+} from '../common/QrPaymentSection';
 
 const getFormattedAppointmentDate = (dateStr: string): string => {
   const today = new Date();
@@ -101,6 +107,7 @@ export interface AttachedDocFile {
 }
 
 export const BookingModal: React.FC = () => {
+  const { t } = useTranslation();
   const {
     isBookingModalOpen,
     closeBookingModal,
@@ -157,8 +164,12 @@ export const BookingModal: React.FC = () => {
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Step 5: Payment
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('ONLINE_UPI');
+  // Step 5: Payment (UPI QR + 12-digit UTR + Screenshot OR Cash Counter)
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QR');
+  const [utrNumber, setUtrNumber] = useState<string>('');
+  const [paymentScreenshot, setPaymentScreenshot] = useState<QrScreenshotFile | null>(null);
+  const [couponCode, setCouponCode] = useState<string>('');
+  const [useWalletBalance, setUseWalletBalance] = useState<boolean>(false);
 
   // Step 6: Confirmation
   const [createdAppointment, setCreatedAppointment] = useState<Appointment | null>(null);
@@ -169,8 +180,8 @@ export const BookingModal: React.FC = () => {
     setCreatedAppointment(null);
     setIsSubmitting(false);
 
-    // Step 1: Mode & Clinic
-    setConsultationMode(bookingPrefill?.consultationMode || 'IN_CLINIC');
+    // Step 1: Mode & Clinic (Online Video is currently guarded as Coming Soon on backend)
+    setConsultationMode('IN_CLINIC');
     setClinicId(bookingPrefill?.clinicId || adminBranches[0]?.id || 'sarangpur');
 
     // Step 2: Doctor
@@ -199,7 +210,11 @@ export const BookingModal: React.FC = () => {
     setRecordingSeconds(0);
 
     // Step 5: Payment
-    setPaymentMethod('ONLINE_UPI');
+    setPaymentMethod('QR');
+    setUtrNumber('');
+    setPaymentScreenshot(null);
+    setCouponCode('');
+    setUseWalletBalance(false);
   };
 
   // Fresh reset & prefill handling on modal open
@@ -218,10 +233,10 @@ export const BookingModal: React.FC = () => {
     };
   }, []);
 
-  // When consultation mode is video, payment method must be online
+  // When consultation mode is video, payment method must be QR
   useEffect(() => {
     if (consultationMode === 'ONLINE_VIDEO') {
-      setPaymentMethod('ONLINE_UPI');
+      setPaymentMethod('QR');
     }
   }, [consultationMode]);
 
@@ -520,12 +535,32 @@ export const BookingModal: React.FC = () => {
       }
       setStep(5);
     } else if (step === 5) {
+      const isQrMode = paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI';
+      const cleanUtr = utrNumber.replace(/\D/g, '').trim();
+
+      if (isQrMode) {
+        if (!isValidUtr12(cleanUtr)) {
+          Alert.alert(
+            t('booking.invalidUtrTitle', 'Invalid UTR Number'),
+            t('booking.invalidUtrMsg', 'Please enter the exact 12-digit UPI UTR / Transaction Reference number from your payment app.')
+          );
+          return;
+        }
+        if (!paymentScreenshot) {
+          Alert.alert(
+            t('booking.screenshotRequiredTitle', 'Payment Screenshot Required'),
+            t('booking.screenshotRequiredMsg', 'Please upload a screenshot of your UPI QR payment to submit your booking.')
+          );
+          return;
+        }
+      }
+
       setIsSubmitting(true);
       try {
         const appointmentDate = getFormattedAppointmentDate(date);
-        const paymentMode = paymentMethod === 'ONLINE_UPI' ? 'ONLINE' : 'CASH';
+        const paymentMode: 'QR' | 'CASH' = isQrMode ? 'QR' : 'CASH';
+        const cleanPhone10 = patientPhone.replace(/\D/g, '').slice(-10);
 
-        // Prepare request body matching API: https://api.jansevaarogyam.com/api/v1/appointments/book
         const bookingPayload = {
           doctorId: selectedDoctor?.id || doctorId,
           branchId: selectedClinic?.id || clinicId,
@@ -534,17 +569,22 @@ export const BookingModal: React.FC = () => {
           timeSlot,
           symptoms: selectedSymptoms.length > 0 ? selectedSymptoms : ['General Consultation'],
           patientName: patientName.trim(),
-          patientAge: parseInt(patientAge, 10) || 28,
+          patientAge: Math.min(100, Math.max(1, parseInt(patientAge, 10) || 28)),
           patientGender: patientGender || 'Male',
+          patientPhone: cleanPhone10.length === 10 ? cleanPhone10 : undefined,
           medicalConcerns: medicalIntake.trim() || selectedSymptoms.join(', ') || 'OPD Consultation',
-          paymentMode: (paymentMode === 'CASH' ? 'CASH' : 'ONLINE') as 'CASH' | 'ONLINE',
+          paymentMode,
+          utrNumber: isQrMode ? cleanUtr : undefined,
+          ...(couponCode.trim() ? { couponCode: couponCode.trim().toUpperCase() } : {}),
+          useWalletBalance,
+          consentAccepted: true,
           patientClassification: (patientType || 'NEW') as 'NEW' | 'FOLLOW_UP',
         };
 
         let responseAppointment: any = null;
 
         try {
-          if (uploadedDocuments.length > 0) {
+          if (isQrMode || uploadedDocuments.length > 0) {
             const formData = new FormData();
             formData.append('doctorId', bookingPayload.doctorId);
             if (bookingPayload.branchId) {
@@ -556,10 +596,31 @@ export const BookingModal: React.FC = () => {
             formData.append('patientName', bookingPayload.patientName);
             formData.append('patientAge', String(bookingPayload.patientAge));
             formData.append('patientGender', bookingPayload.patientGender);
+            if (bookingPayload.patientPhone) {
+              formData.append('patientPhone', bookingPayload.patientPhone);
+            }
             formData.append('medicalConcerns', bookingPayload.medicalConcerns);
             formData.append('paymentMode', bookingPayload.paymentMode);
+            if (couponCode.trim()) {
+              formData.append('couponCode', couponCode.trim().toUpperCase());
+            }
+            if (useWalletBalance) {
+              formData.append('useWalletBalance', 'true');
+            }
+            formData.append('consentAccepted', 'true');
             formData.append('patientClassification', bookingPayload.patientClassification);
-            formData.append('symptoms', JSON.stringify(bookingPayload.symptoms));
+            formData.append('symptoms', bookingPayload.symptoms.join(', '));
+
+            if (isQrMode) {
+              formData.append('utrNumber', cleanUtr);
+              if (paymentScreenshot) {
+                formData.append('paymentScreenshot', {
+                  uri: paymentScreenshot.uri,
+                  name: paymentScreenshot.name,
+                  type: paymentScreenshot.type || 'image/jpeg',
+                } as any);
+              }
+            }
 
             uploadedDocuments.forEach((doc) => {
               formData.append('documents', {
@@ -581,6 +642,9 @@ export const BookingModal: React.FC = () => {
           }
         } catch (apiErr: any) {
           console.log('[BOOKING_API_RESPONSE_LOG]', apiErr?.message || apiErr);
+          if (apiErr?.statusCode && apiErr.statusCode >= 400) {
+            throw apiErr;
+          }
         }
 
         // Issue Token Pass & Sync Local State
@@ -588,6 +652,8 @@ export const BookingModal: React.FC = () => {
           ? (typeof responseAppointment.tokenNumber === 'number'
               ? `${selectedClinic.tokenPrefix || 'SAR'}-${String(responseAppointment.tokenNumber).padStart(3, '0')}`
               : String(responseAppointment.tokenNumber))
+          : isQrMode
+          ? 'VERIFYING'
           : undefined;
 
         const newApt = createAppointment({
@@ -601,18 +667,19 @@ export const BookingModal: React.FC = () => {
           date: appointmentDate,
           timeSlot,
           patientName: patientName.trim(),
-          patientPhone: patientPhone.replace(/[^0-9]/g, ''),
+          patientPhone: cleanPhone10,
           patientAge: patientAge || '25',
           patientGender,
           reasonForVisit: medicalIntake.trim() || selectedSymptoms.join(', '),
           symptoms: selectedSymptoms,
-          status: (responseAppointment?.status as any) || 'CONFIRMED',
-          paymentMethod,
+          status: (responseAppointment?.status as any) || (isQrMode ? 'PENDING' : 'CONFIRMED'),
+          paymentMethod: isQrMode ? 'QR' : 'CASH_COUNTER',
           paymentStatus:
-            paymentMethod === 'ONLINE_UPI'
-              ? 'PAID'
-              : (responseAppointment?.paymentStatus as any) || 'PENDING',
-          feePaid: responseAppointment?.fee || consultationFee,
+            (responseAppointment?.paymentStatus as any) ||
+            (isQrMode ? 'PROOF_SUBMITTED' : 'PENDING'),
+          feePaid: responseAppointment?.amountPaid ?? responseAppointment?.fee ?? consultationFee,
+          utrNumber: isQrMode ? cleanUtr : undefined,
+          holdExpiresAt: responseAppointment?.holdExpiresAt,
           telemedicineConsentAccepted: true,
           tokenNumber: finalToken,
         });
@@ -679,7 +746,7 @@ export const BookingModal: React.FC = () => {
             {step > 1 && step < 6 ? (
               <TouchableOpacity onPress={handlePrevStep} style={styles.backBtn} activeOpacity={0.7}>
                 <Icon name="chevron-left" size={16} color={colors.white} />
-                <Text style={styles.backBtnText}>Back</Text>
+                <Text style={styles.backBtnText}>{t('common.back', 'Back')}</Text>
               </TouchableOpacity>
             ) : (
               <View style={{ width: 40 }} />
@@ -688,16 +755,16 @@ export const BookingModal: React.FC = () => {
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerTitle}>
                 {step === 6
-                  ? 'Booking Confirmed'
-                  : `Book Appointment (Step ${step} of 5)`}
+                  ? t('booking.step6Title', 'Booking Confirmed')
+                  : `${t('common.book', 'Book Appointment')} (${t('booking.step', 'Step')} ${step} ${t('booking.of', 'of')} 5)`}
               </Text>
               <Text style={styles.headerSubtitle}>
-                {step === 1 && 'Select Consultation Mode'}
-                {step === 2 && 'Choose Specialist Doctor'}
-                {step === 3 && 'Date, Slot & Patient Details'}
-                {step === 4 && 'Medical Intake & Upload Reports'}
-                {step === 5 && 'Payment & Order Summary'}
-                {step === 6 && 'Official Digital OPD Token Pass'}
+                {step === 1 && t('booking.step1Title', 'Select Consultation Mode')}
+                {step === 2 && t('booking.step2Title', 'Choose Specialist Doctor')}
+                {step === 3 && t('booking.step3Title', 'Date, Slot & Patient Details')}
+                {step === 4 && t('booking.step4Title', 'Medical Intake & Upload Reports')}
+                {step === 5 && t('booking.step5Title', 'Payment & Order Summary')}
+                {step === 6 && t('booking.step6Title', 'Official Digital OPD Token Pass')}
               </Text>
             </View>
 
@@ -761,9 +828,9 @@ export const BookingModal: React.FC = () => {
             {/* ================= STEP 1: CONSULTATION MODE ================= */}
             {step === 1 && (
               <View style={styles.stepSection}>
-                <Text style={styles.sectionTitle}>Select Consultation Mode</Text>
+                <Text style={styles.sectionTitle}>{t('booking.step1Title', 'Select Consultation Mode')}</Text>
                 <Text style={styles.sectionDesc}>
-                  Choose how you would like to consult with our specialized medical team:
+                  {t('booking.step1Sub', 'Choose how you would like to consult with our specialized medical team:')}
                 </Text>
 
                 {/* Option A: In-Clinic */}
@@ -780,46 +847,47 @@ export const BookingModal: React.FC = () => {
                   </View>
                   <View style={styles.modeTextCol}>
                     <View style={styles.modeTitleRow}>
-                      <Text style={styles.modeTitle}>In-Clinic Physical Visit</Text>
+                      <Text style={styles.modeTitle}>{t('booking.inClinicTitle', 'In-Clinic Physical Visit')}</Text>
                       {consultationMode === 'IN_CLINIC' && (
                         <Icon name="check" size={16} color={colors.primary} />
                       )}
                     </View>
                     <Text style={styles.modeDesc}>
-                      Physical doctor consultation at Rajgarh, Sarangpur, or Shujalpur branches with sequential OPD Token Generation & live queue tracking.
+                      {t('booking.inClinicDesc', 'Physical doctor consultation at hospital branches with sequential OPD Token Generation & live queue tracking.')}
                     </Text>
                     <View style={styles.modeBadgeRow}>
-                      <Badge label="Token System Enabled" variant="primary" size="sm" />
-                      <Text style={styles.modeFeeText}>Fee: ₹350 - ₹400</Text>
+                      <Badge label={t('booking.inClinicTag', 'Token System Enabled')} variant="primary" size="sm" />
+                      <Text style={styles.modeFeeText}>{t('common.fees', 'Fee')}: ₹350 - ₹400</Text>
                     </View>
                   </View>
                 </TouchableOpacity>
 
-                {/* Option B: Virtual Video */}
+                {/* Option B: Virtual Video (Coming Soon Guard) */}
                 <TouchableOpacity
-                  style={[
-                    styles.modeCard,
-                    consultationMode === 'ONLINE_VIDEO' && styles.modeCardActive,
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => setConsultationMode('ONLINE_VIDEO')}
+                  style={[styles.modeCard, { opacity: 0.72 }]}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    Alert.alert(
+                      'Video Consultation Coming Soon',
+                      'Telemedicine video consultations are currently disabled while our HD clinic link is upgraded. Please select In-Clinic Physical Visit to get an instant OPD token.',
+                      [{ text: 'Book In-Clinic', onPress: () => setConsultationMode('IN_CLINIC') }]
+                    );
+                  }}
                 >
                   <View style={[styles.modeIconBox, { backgroundColor: '#F0FDFA' }]}>
                     <Icon name="video" size={22} color="#0D9488" />
                   </View>
                   <View style={styles.modeTextCol}>
                     <View style={styles.modeTitleRow}>
-                      <Text style={styles.modeTitle}>Virtual Video Consultation</Text>
-                      {consultationMode === 'ONLINE_VIDEO' && (
-                        <Icon name="check" size={16} color="#0D9488" />
-                      )}
+                      <Text style={styles.modeTitle}>{t('booking.videoTitle', 'Virtual Video Consultation')}</Text>
+                      <Badge label="Coming Soon" variant="warning" size="sm" />
                     </View>
                     <Text style={styles.modeDesc}>
-                      Consult live with doctors from home over HD WebRTC video. Includes digital prescription PDF download & direct room join link.
+                      {t('booking.videoDesc', 'Consult live with doctors from home over HD video.')}
                     </Text>
                     <View style={styles.modeBadgeRow}>
-                      <Badge label="Direct Join Link" variant="accent" size="sm" />
-                      <Text style={styles.modeFeeText}>Fee: ₹450 - ₹500</Text>
+                      <Badge label="Launching Soon" variant="neutral" size="sm" />
+                      <Text style={styles.modeFeeText}>{t('common.fees', 'Fee')}: ₹450 - ₹500</Text>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -830,17 +898,17 @@ export const BookingModal: React.FC = () => {
             {step === 2 && (
               <View style={styles.stepSection}>
                 <Text style={styles.sectionTitle}>
-                  {consultationMode === 'ONLINE_VIDEO' ? 'Select Base Clinic & Doctor' : 'Select Clinic Branch & Doctor'}
+                  {consultationMode === 'ONLINE_VIDEO' ? t('booking.step2Title', 'Select Base Clinic & Doctor') : t('booking.step2Title', 'Select Clinic Branch & Doctor')}
                 </Text>
                 <Text style={styles.sectionDesc}>
                   {consultationMode === 'ONLINE_VIDEO'
-                    ? 'Choose your nearest base branch and specialized consulting physician:'
-                    : 'Choose your hospital OPD branch to view doctors available at that center:'}
+                    ? t('booking.step2Title', 'Choose your nearest base branch and specialized consulting physician:')
+                    : t('booking.step2Title', 'Choose your hospital OPD branch to view doctors available at that center:')}
                 </Text>
 
                 {/* 1. SELECT CLINIC BRANCH */}
                 <View style={{ marginBottom: 14 }}>
-                  <Text style={styles.inputHeading}>1. SELECT CLINIC BRANCH *</Text>
+                  <Text style={styles.inputHeading}>{t('booking.selectBranch', '1. SELECT CLINIC BRANCH *')}</Text>
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -890,9 +958,9 @@ export const BookingModal: React.FC = () => {
                 {/* 2. CHOOSE DOCTOR */}
                 <View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <Text style={styles.inputHeading}>2. CHOOSE DOCTOR *</Text>
+                    <Text style={styles.inputHeading}>{t('booking.selectDoctor', '2. CHOOSE DOCTOR *')}</Text>
                     <Badge
-                      label={`${filteredStep2Doctors.length} Available`}
+                      label={`${filteredStep2Doctors.length} ${t('booking.available', 'Available')}`}
                       variant="success"
                       size="sm"
                     />
@@ -901,7 +969,7 @@ export const BookingModal: React.FC = () => {
                   {filteredStep2Doctors.length === 0 ? (
                     <View style={styles.emptyDoctorBox}>
                       <Icon name="user" size={24} color={colors.textMuted} />
-                      <Text style={styles.emptyDoctorTitle}>No Doctors Scheduled</Text>
+                      <Text style={styles.emptyDoctorTitle}>{t('common.status', 'No Doctors Scheduled')}</Text>
                       <Text style={styles.emptyDoctorSub}>
                         No specialists are currently assigned to {selectedClinic?.name || 'this branch'}. Please select another branch above.
                       </Text>
@@ -919,7 +987,7 @@ export const BookingModal: React.FC = () => {
                         const assignedText =
                           Array.isArray(doc.clinicsCovered) && doc.clinicsCovered.length > 0
                             ? doc.clinicsCovered.join(', ')
-                            : (selectedClinic?.shortName || 'All Centers');
+                            : (selectedClinic?.shortName || t('common.all', 'All Centers'));
 
                         return (
                           <TouchableOpacity
@@ -946,18 +1014,18 @@ export const BookingModal: React.FC = () => {
                               </View>
                               <Text style={styles.docSpecialty}>{doc.specialization}</Text>
                               <Text style={styles.docQual}>
-                                {doc.qualification} {doc.experienceYears ? `• ${doc.experienceYears} Yrs Exp` : ''}
+                                {doc.qualification} {doc.experienceYears ? `• ${doc.experienceYears} ${t('common.yrs', 'Yrs')} ${t('common.experience', 'Exp')}` : ''}
                               </Text>
 
                               <View style={styles.docBadgeRow}>
                                 <View style={styles.assignedBadge}>
                                   <Icon name="hospital" size={10} color={colors.primary} />
                                   <Text style={styles.assignedBadgeText} numberOfLines={1}>
-                                    Assigned: {assignedText}
+                                    {t('common.branch', 'Assigned')}: {assignedText}
                                   </Text>
                                 </View>
                                 <View style={styles.statusBadge}>
-                                  <Text style={styles.statusBadgeText}>Available Today</Text>
+                                  <Text style={styles.statusBadgeText}>{t('common.today', 'Available Today')}</Text>
                                 </View>
                               </View>
                             </View>
@@ -973,10 +1041,10 @@ export const BookingModal: React.FC = () => {
             {/* ================= STEP 3: DATE & TIME SLOT + PATIENT DETAILS ================= */}
             {step === 3 && (
               <View style={styles.stepSection}>
-                <Text style={styles.sectionTitle}>Date, Time Slot & Patient Details</Text>
+                <Text style={styles.sectionTitle}>{t('booking.step3Title', 'Date, Time Slot & Patient Details')}</Text>
 
                 {/* 1. Select Preferred Date via Full Calendar */}
-                <Text style={styles.inputHeading}>1. SELECT CONSULTATION DATE *</Text>
+                <Text style={styles.inputHeading}>{t('booking.selectDate', '1. SELECT CONSULTATION DATE *')}</Text>
                 <View style={styles.calendarContainer}>
                   {/* Month Navigation Header */}
                   <View style={styles.calendarHeaderRow}>
@@ -1061,7 +1129,7 @@ export const BookingModal: React.FC = () => {
                   <View style={styles.calendarSelectedStrip}>
                     <Icon name="calendar" size={13} color="#0D9488" />
                     <Text style={styles.calendarSelectedText}>
-                      Selected:{' '}
+                      {t('common.date', 'Selected')}:{' '}
                       <Text style={{ fontWeight: '800', color: '#0F172A' }}>
                         {new Date(selectedIsoFormatted).toLocaleDateString('en-US', {
                           weekday: 'short',
@@ -1077,10 +1145,10 @@ export const BookingModal: React.FC = () => {
                 {/* 2. Available Time Slots */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 6 }}>
                   <Text style={styles.inputHeading}>
-                    AVAILABLE TIME SLOTS ({availableSlots.length} AVAILABLE)
+                    {t('booking.selectSlot', 'AVAILABLE TIME SLOTS')} ({availableSlots.length} {t('booking.available', 'AVAILABLE')})
                   </Text>
                   {bookedSlots.length > 0 && (
-                    <Badge label={`${bookedSlots.length} Booked`} variant="neutral" size="sm" />
+                    <Badge label={`${bookedSlots.length} ${t('booking.booked', 'Booked')}`} variant="neutral" size="sm" />
                   )}
                 </View>
                 <View style={styles.slotsGrid}>
@@ -1110,7 +1178,7 @@ export const BookingModal: React.FC = () => {
                           {slot}
                         </Text>
                         {isBooked && (
-                          <Text style={styles.bookedTag}>FULL</Text>
+                          <Text style={styles.bookedTag}>{t('booking.full', 'FULL')}</Text>
                         )}
                       </TouchableOpacity>
                     );
@@ -1118,7 +1186,7 @@ export const BookingModal: React.FC = () => {
                 </View>
 
                 {/* 3. Patient Classification */}
-                <Text style={styles.inputHeading}>3. PATIENT CLASSIFICATION *</Text>
+                <Text style={styles.inputHeading}>{t('booking.patientType', '3. PATIENT CLASSIFICATION *')}</Text>
                 <View style={styles.classificationRow}>
                   <TouchableOpacity
                     style={[
@@ -1133,9 +1201,9 @@ export const BookingModal: React.FC = () => {
                         patientType === 'NEW' && styles.classCardTitleActive,
                       ]}
                     >
-                      New Patient
+                      {t('booking.newPatient', 'New Patient')}
                     </Text>
-                    <Text style={styles.classCardSub}>First time consultation</Text>
+                    <Text style={styles.classCardSub}>{t('booking.firstTimeConsult', 'First time consultation')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1151,15 +1219,15 @@ export const BookingModal: React.FC = () => {
                         patientType === 'FOLLOW_UP' && styles.classCardTitleActive,
                       ]}
                     >
-                      Existing / Follow-Up
+                      {t('booking.followUp', 'Existing / Follow-Up')}
                     </Text>
-                    <Text style={styles.classCardSub}>Previous prescription</Text>
+                    <Text style={styles.classCardSub}>{t('booking.previousPrescription', 'Previous prescription')}</Text>
                   </TouchableOpacity>
                 </View>
 
                 {/* 4. Patient Name */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputHeading}>4. PATIENT NAME *</Text>
+                  <Text style={styles.inputHeading}>{t('booking.patientNameInput', '4. PATIENT NAME *')}</Text>
                   <TextInput
                     value={patientName}
                     onChangeText={setPatientName}
@@ -1172,7 +1240,7 @@ export const BookingModal: React.FC = () => {
                 {/* 5. Age & Gender */}
                 <View style={styles.splitInputRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.inputHeading}>AGE *</Text>
+                    <Text style={styles.inputHeading}>{t('booking.patientAgeInput', 'AGE *')}</Text>
                     <TextInput
                       value={patientAge}
                       onChangeText={setPatientAge}
@@ -1184,7 +1252,7 @@ export const BookingModal: React.FC = () => {
                   </View>
 
                   <View style={{ flex: 1.5 }}>
-                    <Text style={styles.inputHeading}>GENDER *</Text>
+                    <Text style={styles.inputHeading}>{t('booking.patientGenderInput', 'GENDER *')}</Text>
                     <View style={styles.genderRow}>
                       {(['Male', 'Female', 'Other'] as const).map((g) => (
                         <TouchableOpacity
@@ -1201,7 +1269,7 @@ export const BookingModal: React.FC = () => {
                               patientGender === g && styles.genderChipTextActive,
                             ]}
                           >
-                            {g}
+                            {g === 'Male' ? t('common.male', 'Male') : g === 'Female' ? t('common.female', 'Female') : t('common.other', 'Other')}
                           </Text>
                         </TouchableOpacity>
                       ))}
@@ -1211,7 +1279,7 @@ export const BookingModal: React.FC = () => {
 
                 {/* 6. Mobile Number */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputHeading}>WHATSAPP / MOBILE NUMBER *</Text>
+                  <Text style={styles.inputHeading}>{t('booking.patientPhoneInput', 'WHATSAPP / MOBILE NUMBER *')}</Text>
                   <TextInput
                     value={patientPhone}
                     onChangeText={setPatientPhone}
@@ -1228,11 +1296,11 @@ export const BookingModal: React.FC = () => {
             {/* ================= STEP 4: MEDICAL INTAKE & UPLOAD DOCUMENTS ================= */}
             {step === 4 && (
               <View style={styles.stepSection}>
-                <Text style={styles.sectionTitle}>Medical Intake & Upload Documents</Text>
+                <Text style={styles.sectionTitle}>{t('booking.step4Title', 'Medical Intake & Upload Documents')}</Text>
 
                 {/* Common Symptoms */}
                 <Text style={styles.inputHeading}>
-                  COMMON SYMPTOMS (SELECT ALL THAT APPLY - OPTIONAL)
+                  {t('booking.reasonInput', 'COMMON SYMPTOMS (SELECT ALL THAT APPLY - OPTIONAL)')}
                 </Text>
                 <View style={styles.symptomsGrid}>
                   {COMMON_SYMPTOMS.map((sym) => {
@@ -1267,12 +1335,12 @@ export const BookingModal: React.FC = () => {
                 {/* Medical Intake & Specific Concerns */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputHeading}>
-                    MEDICAL INTAKE & SPECIFIC CONCERNS *
+                    {t('booking.reasonInput', 'MEDICAL INTAKE & SPECIFIC CONCERNS *')}
                   </Text>
                   <TextInput
                     value={medicalIntake}
                     onChangeText={setMedicalIntake}
-                    placeholder="Describe symptoms, duration, fever history, allergies, or previous medications..."
+                    placeholder={t('booking.reasonInput', 'Describe symptoms, duration, fever history, allergies, or previous medications...')}
                     multiline
                     numberOfLines={4}
                     style={styles.textArea}
@@ -1284,7 +1352,7 @@ export const BookingModal: React.FC = () => {
                 <View style={styles.uploadSection}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                     <Text style={styles.inputHeading}>
-                      UPLOAD MEDICAL DOCUMENTS & REPORTS (OPTIONAL)
+                      {t('booking.uploadFiles', 'UPLOAD MEDICAL DOCUMENTS & REPORTS (OPTIONAL)')}
                     </Text>
                     {uploadedDocuments.length > 0 && (
                       <Badge label={`${uploadedDocuments.length} Attached`} variant="primary" size="sm" />
@@ -1303,8 +1371,8 @@ export const BookingModal: React.FC = () => {
                         <Icon name="receipt" size={16} color="#0284C7" />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.triggerTitle}>Upload Files</Text>
-                        <Text style={styles.triggerSub}>PDF, Image & Reports</Text>
+                        <Text style={styles.triggerTitle}>{t('booking.uploadFiles', 'Upload Files')}</Text>
+                        <Text style={styles.triggerSub}>{t('booking.pdfImageReports', 'PDF, Image & Reports')}</Text>
                       </View>
                     </TouchableOpacity>
 
@@ -1336,7 +1404,7 @@ export const BookingModal: React.FC = () => {
                             isRecording && { color: '#DC2626' },
                           ]}
                         >
-                          {isRecording ? 'Stop & Save' : 'Record Concern'}
+                          {isRecording ? t('booking.stopAndSave', 'Stop & Save') : t('booking.recordConcern', 'Record Concern')}
                         </Text>
                         <Text
                           style={[
@@ -1367,7 +1435,7 @@ export const BookingModal: React.FC = () => {
                         onPress={handleCancelRecording}
                         activeOpacity={0.7}
                       >
-                        <Text style={styles.cancelRecordText}>Cancel</Text>
+                        <Text style={styles.cancelRecordText}>{t('common.cancel', 'Cancel')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.doneRecordBtn}
@@ -1375,7 +1443,7 @@ export const BookingModal: React.FC = () => {
                         activeOpacity={0.8}
                       >
                         <Icon name="check" size={13} color="#FFFFFF" />
-                        <Text style={styles.doneRecordText}>Done</Text>
+                        <Text style={styles.doneRecordText}>{t('common.done', 'Done')}</Text>
                       </TouchableOpacity>
                     </View>
                   )}
@@ -1474,7 +1542,7 @@ export const BookingModal: React.FC = () => {
                     >
                       <Icon name="receipt" size={18} color="#0284C7" />
                       <Text style={styles.emptyUploadText}>
-                        Tap to upload files (PDF / Images) or tap 'Record Concern' for voice note
+                        {t('booking.uploadFiles', "Tap to upload files (PDF / Images) or tap 'Record Concern' for voice note")}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -1485,17 +1553,17 @@ export const BookingModal: React.FC = () => {
             {/* ================= STEP 5: PAYMENT & SUMMARY ================= */}
             {step === 5 && (
               <View style={styles.stepSection}>
-                <Text style={styles.sectionTitle}>Payment & Order Summary</Text>
+                <Text style={styles.sectionTitle}>{t('booking.step5Title', 'Payment & Order Summary')}</Text>
 
                 {/* Summary Card */}
                 <View style={styles.summaryCard}>
                   <View style={styles.summaryHeader}>
-                    <Text style={styles.summaryHospital}>JANSEVA AROGYAM NETWORK</Text>
+                    <Text style={styles.summaryHospital}>{t('common.hospitalNetwork', 'JANSEVA AROGYAM NETWORK')}</Text>
                     <Badge
                       label={
                         consultationMode === 'ONLINE_VIDEO'
-                          ? 'Virtual Video OPD'
-                          : 'In-Clinic Physical Visit'
+                          ? t('booking.videoTitle', 'Virtual Video OPD')
+                          : t('booking.inClinicTitle', 'In-Clinic Physical Visit')
                       }
                       variant={consultationMode === 'ONLINE_VIDEO' ? 'accent' : 'primary'}
                       size="sm"
@@ -1503,71 +1571,99 @@ export const BookingModal: React.FC = () => {
                   </View>
 
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryKey}>Consulting Doctor</Text>
+                    <Text style={styles.summaryKey}>{t('common.doctor', 'Consulting Doctor')}</Text>
                     <Text style={styles.summaryVal}>{selectedDoctor.name}</Text>
                   </View>
 
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryKey}>Specialization</Text>
+                    <Text style={styles.summaryKey}>{t('common.details', 'Specialization')}</Text>
                     <Text style={styles.summaryVal}>{selectedDoctor.specialization}</Text>
                   </View>
 
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryKey}>Date & Time Slot</Text>
+                    <Text style={styles.summaryKey}>{t('common.date', 'Date')} & {t('common.time', 'Time Slot')}</Text>
                     <Text style={styles.summaryVal}>{date} at {timeSlot}</Text>
                   </View>
 
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryKey}>Patient Name</Text>
+                    <Text style={styles.summaryKey}>{t('common.patient', 'Patient Name')}</Text>
                     <Text style={styles.summaryVal}>
-                      {patientName} ({patientAge} Y, {patientGender})
+                      {patientName} ({patientAge} {t('common.yrs', 'Y')}, {patientGender})
                     </Text>
                   </View>
 
                   <View style={styles.summaryDivider} />
 
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryKey}>Doctor Consultation Fee</Text>
+                    <Text style={styles.summaryKey}>{t('common.doctor', 'Doctor')} {t('common.fees', 'Consultation Fee')}</Text>
                     <Text style={styles.summaryVal}>₹{consultationFee}</Text>
                   </View>
 
                   <View style={styles.summaryRow}>
-                    <Text style={styles.summaryKey}>Hospital Token Generation</Text>
-                    <Text style={[styles.summaryVal, { color: '#16A34A' }]}>FREE (₹0)</Text>
+                    <Text style={styles.summaryKey}>{t('common.token', 'Hospital Token Generation')}</Text>
+                    <Text style={[styles.summaryVal, { color: '#16A34A' }]}>{t('booking.freeFee', 'FREE (₹0)')}</Text>
                   </View>
 
                   <View style={styles.summaryTotalRow}>
-                    <Text style={styles.summaryTotalKey}>Total Amount Payable</Text>
+                    <Text style={styles.summaryTotalKey}>{t('booking.totalAmount', 'Total Amount Payable')}</Text>
                     <Text style={styles.summaryTotalVal}>₹{consultationFee}</Text>
                   </View>
                 </View>
 
-                {/* Payment Method Selector */}
-                <Text style={styles.inputHeading}>SELECT PAYMENT METHOD *</Text>
+                {/* Coupon & Wallet Balance Section */}
+                <View style={styles.couponWalletCard}>
+                  <Text style={styles.couponWalletTitle}>Apply Referral Coupon or Wallet</Text>
+                  <TextInput
+                    value={couponCode}
+                    onChangeText={setCouponCode}
+                    placeholder="Optional coupon code (e.g. SEVA10)"
+                    placeholderTextColor="#64748B"
+                    autoCapitalize="characters"
+                    style={styles.couponInput}
+                  />
+                  <TouchableOpacity
+                    style={styles.walletToggleRow}
+                    onPress={() => setUseWalletBalance(!useWalletBalance)}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.walletCheckBox, useWalletBalance && styles.walletCheckBoxActive]}>
+                      {useWalletBalance && <Icon name="check" size={11} color="#FFFFFF" />}
+                    </View>
+                    <Text style={styles.walletToggleText}>
+                      Use Wallet Balance
+                      {typeof authUser?.walletBalance === 'number'
+                        ? ` (Available: ₹${authUser.walletBalance})`
+                        : ''}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
-                {/* Option 1: Online Razorpay */}
+                {/* Payment Method Selector */}
+                <Text style={styles.inputHeading}>{t('booking.step5Title', 'SELECT PAYMENT METHOD *')}</Text>
+
+                {/* Option 1: Pay via Hospital UPI QR Code */}
                 <TouchableOpacity
                   style={[
                     styles.paymentOptionCard,
-                    paymentMethod === 'ONLINE_UPI' && styles.paymentOptionCardActive,
+                    (paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && styles.paymentOptionCardActive,
                   ]}
                   activeOpacity={0.8}
-                  onPress={() => setPaymentMethod('ONLINE_UPI')}
+                  onPress={() => setPaymentMethod('QR')}
                 >
                   <View style={styles.paymentRadio}>
-                    {paymentMethod === 'ONLINE_UPI' && (
+                    {(paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && (
                       <View style={styles.paymentRadioInner} />
                     )}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.paymentOptionTitle}>
-                      Online Payment (UPI, Card, NetBanking via Razorpay)
+                      {t('booking.payViaQr', 'Pay via UPI QR Code (PhonePe / GPay / Paytm)')}
                     </Text>
                     <Text style={styles.paymentOptionSub}>
-                      Instant token pass confirmation & WhatsApp digital copy
+                      Scan QR, pay ₹{consultationFee}, enter 12-digit UTR & upload screenshot
                     </Text>
                   </View>
-                  <Badge label="FASTEST" variant="success" size="sm" />
+                  <Badge label="UPI QR" variant="success" size="sm" />
                 </TouchableOpacity>
 
                 {/* Option 2: Pay Offline Cash (Disabled if video consultation) */}
@@ -1591,7 +1687,7 @@ export const BookingModal: React.FC = () => {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.paymentOptionTitle}>
-                      Pay at Hospital Reception Counter (Cash / Desk UPI)
+                      {t('booking.payAtCounter', 'Pay at Hospital Reception Counter (Cash)')}
                     </Text>
                     <Text style={styles.paymentOptionSub}>
                       Pay when you arrive at hospital chamber reception
@@ -1599,11 +1695,22 @@ export const BookingModal: React.FC = () => {
                   </View>
                 </TouchableOpacity>
 
-                {/* Mandatory Razorpay Note */}
+                {/* Embedded QR Code + UTR + Screenshot Form when QR is selected */}
+                {(paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI') && (
+                  <QrPaymentSection
+                    amount={consultationFee}
+                    utrNumber={utrNumber}
+                    onChangeUtr={setUtrNumber}
+                    screenshot={paymentScreenshot}
+                    onChangeScreenshot={setPaymentScreenshot}
+                  />
+                )}
+
+                {/* Mandatory QR Note */}
                 <View style={styles.mandatoryNoteBox}>
                   <Icon name="info" size={14} color="#D97706" />
                   <Text style={styles.mandatoryNoteText}>
-                    * Note: Online payment is mandatory for Virtual Video Consultations to issue room links.
+                    * Note: Slots paid via UPI QR are held for 30 minutes while reception verifies your 12-digit UTR.
                   </Text>
                 </View>
               </View>
@@ -1614,35 +1721,61 @@ export const BookingModal: React.FC = () => {
               <View style={styles.confirmationWrap}>
                 {/* Success Banner */}
                 <View style={styles.successHeader}>
-                  <View style={styles.successIconCircle}>
-                    <Icon name="check" size={24} color={colors.white} />
+                  <View
+                    style={[
+                      styles.successIconCircle,
+                      createdAppointment.paymentStatus === 'PROOF_SUBMITTED' && { backgroundColor: '#D97706' },
+                    ]}
+                  >
+                    <Icon
+                      name={createdAppointment.paymentStatus === 'PROOF_SUBMITTED' ? 'clock' : 'check'}
+                      size={24}
+                      color={colors.white}
+                    />
                   </View>
-                  <Text style={styles.successTitle}>Booking Confirmed Successfully!</Text>
+                  <Text style={styles.successTitle}>
+                    {createdAppointment.paymentStatus === 'PROOF_SUBMITTED'
+                      ? t('booking.proofSubmittedTitle', 'Booking Submitted — Verifying Payment')
+                      : t('booking.step6Title', 'Booking Confirmed Successfully!')}
+                  </Text>
                   <Text style={styles.successSub}>
-                    Your OPD Token Pass has been issued and registered in the hospital live queue.
+                    {createdAppointment.paymentStatus === 'PROOF_SUBMITTED'
+                      ? 'Your UPI payment proof has been received. Your OPD Token number will be confirmed shortly by hospital reception.'
+                      : t('booking.tokenAssigned', 'Your OPD Token Pass has been issued and registered in the hospital live queue.')}
                   </Text>
                 </View>
 
                 {/* Token Pass Card */}
                 <View style={styles.passCard}>
                   <View style={styles.passTopHospital}>
-                    <Text style={styles.passHospitalName}>JANSEVA AROGYAM HOSPITAL</Text>
+                    <Text style={styles.passHospitalName}>{t('common.hospitalNetwork', 'JANSEVA AROGYAM HOSPITAL')}</Text>
                     <Text style={styles.passBranchText}>
-                      {createdAppointment.clinicName} • Official OPD Pass
+                      {createdAppointment.clinicName} • {t('desk.tokenSlip', 'Official OPD Pass')}
                     </Text>
                   </View>
 
                   {/* Big Token Number */}
                   <View style={styles.passBigTokenBox}>
-                    <Text style={styles.passBigTokenLabel}>ASSIGNED TOKEN NUMBER</Text>
-                    <Text style={styles.passBigTokenNum}>
-                      {createdAppointment.tokenNumber}
+                    <Text style={styles.passBigTokenLabel}>
+                      {createdAppointment.paymentStatus === 'PROOF_SUBMITTED'
+                        ? 'PAYMENT VERIFICATION STATUS'
+                        : t('booking.tokenAssigned', 'ASSIGNED TOKEN NUMBER')}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.passBigTokenNum,
+                        createdAppointment.paymentStatus === 'PROOF_SUBMITTED' && { fontSize: 20, color: '#B45309' },
+                      ]}
+                    >
+                      {createdAppointment.paymentStatus === 'PROOF_SUBMITTED'
+                        ? 'AWAITING VERIFICATION'
+                        : createdAppointment.tokenNumber}
                     </Text>
                     <Badge
                       label={
                         createdAppointment.consultationMode === 'ONLINE_VIDEO'
-                          ? 'Virtual Video Consultation'
-                          : 'In-Clinic Hospital OPD'
+                          ? t('booking.videoTitle', 'Virtual Video Consultation')
+                          : t('booking.inClinicTitle', 'In-Clinic Hospital OPD')
                       }
                       variant={
                         createdAppointment.consultationMode === 'ONLINE_VIDEO'
@@ -1656,31 +1789,50 @@ export const BookingModal: React.FC = () => {
                   {/* Pass Table */}
                   <View style={styles.passDetailsTable}>
                     <View style={styles.passTableRow}>
-                      <Text style={styles.passKey}>Patient Name:</Text>
+                      <Text style={styles.passKey}>{t('common.patient', 'Patient Name')}:</Text>
                       <Text style={styles.passVal}>{createdAppointment.patientName}</Text>
                     </View>
                     <View style={styles.passTableRow}>
-                      <Text style={styles.passKey}>Age & Gender:</Text>
+                      <Text style={styles.passKey}>{t('common.years', 'Age')} & {t('common.gender', 'Gender')}:</Text>
                       <Text style={styles.passVal}>
-                        {createdAppointment.patientAge} Years, {createdAppointment.patientGender}
+                        {createdAppointment.patientAge} {t('common.years', 'Years')}, {createdAppointment.patientGender}
                       </Text>
                     </View>
                     <View style={styles.passTableRow}>
-                      <Text style={styles.passKey}>Consulting Doctor:</Text>
+                      <Text style={styles.passKey}>{t('common.doctor', 'Consulting Doctor')}:</Text>
                       <Text style={styles.passVal}>{createdAppointment.doctorName}</Text>
                     </View>
                     <View style={styles.passTableRow}>
-                      <Text style={styles.passKey}>Date & Time Slot:</Text>
+                      <Text style={styles.passKey}>{t('common.date', 'Date')} & {t('common.time', 'Time Slot')}:</Text>
                       <Text style={styles.passVal}>
                         {createdAppointment.date} at {createdAppointment.timeSlot}
                       </Text>
                     </View>
+                    {createdAppointment.utrNumber ? (
+                      <View style={styles.passTableRow}>
+                        <Text style={styles.passKey}>UTR Ref:</Text>
+                        <Text style={styles.passVal}>{createdAppointment.utrNumber}</Text>
+                      </View>
+                    ) : null}
                     <View style={styles.passTableRow}>
-                      <Text style={styles.passKey}>Payment Status:</Text>
-                      <Text style={[styles.passVal, { color: '#16A34A', fontWeight: '800' }]}>
-                        {createdAppointment.paymentStatus === 'PAID'
-                          ? `PAID (₹${createdAppointment.feePaid})`
-                          : `PAY AT COUNTER (₹${createdAppointment.feePaid})`}
+                      <Text style={styles.passKey}>{t('appointments.payment', 'Payment Status')}:</Text>
+                      <Text
+                        style={[
+                          styles.passVal,
+                          {
+                            color:
+                              createdAppointment.paymentStatus === 'PROOF_SUBMITTED'
+                                ? '#D97706'
+                                : '#16A34A',
+                            fontWeight: '800',
+                          },
+                        ]}
+                      >
+                        {createdAppointment.paymentStatus === 'PROOF_SUBMITTED'
+                          ? `PROOF SUBMITTED (₹${createdAppointment.feePaid})`
+                          : createdAppointment.paymentStatus === 'PAID' || createdAppointment.paymentStatus === 'VERIFIED'
+                          ? `${t('common.paid', 'PAID')} (₹${createdAppointment.feePaid})`
+                          : `${t('booking.payAtCounter', 'PAY AT COUNTER')} (₹${createdAppointment.feePaid})`}
                       </Text>
                     </View>
                   </View>
@@ -1694,7 +1846,7 @@ export const BookingModal: React.FC = () => {
                     onPress={handleDownloadTokenPass}
                   >
                     <Icon name="receipt" size={15} color={colors.white} />
-                    <Text style={styles.downloadPassBtnText}>Download Token Pass</Text>
+                    <Text style={styles.downloadPassBtnText}>{t('booking.downloadPass', 'Download Token Pass')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1703,7 +1855,7 @@ export const BookingModal: React.FC = () => {
                     onPress={handleWhatsAppShare}
                   >
                     <Icon name="phone" size={14} color="#15803D" />
-                    <Text style={styles.whatsappPassBtnText}>Send to WhatsApp</Text>
+                    <Text style={styles.whatsappPassBtnText}>{t('booking.sendWhatsApp', 'Send to WhatsApp')}</Text>
                   </TouchableOpacity>
 
                   {createdAppointment.consultationMode === 'ONLINE_VIDEO' && (
@@ -1716,7 +1868,7 @@ export const BookingModal: React.FC = () => {
                       }}
                     >
                       <Icon name="video" size={15} color={colors.white} />
-                      <Text style={styles.videoJoinBtnText}>Join Video Consultation Room</Text>
+                      <Text style={styles.videoJoinBtnText}>{t('booking.joinRoom', 'Join Video Consultation Room')}</Text>
                     </TouchableOpacity>
                   )}
 
@@ -1725,7 +1877,7 @@ export const BookingModal: React.FC = () => {
                     activeOpacity={0.8}
                     onPress={handleFinish}
                   >
-                    <Text style={styles.doneBtnText}>Done & View My Tokens</Text>
+                    <Text style={styles.doneBtnText}>{t('booking.viewTokens', 'Done & View My Tokens')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1743,7 +1895,7 @@ export const BookingModal: React.FC = () => {
                     onPress={handlePrevStep}
                   >
                     <Icon name="arrow-left" size={14} color="#334155" />
-                    <Text style={styles.footerBackBtnText}>Back</Text>
+                    <Text style={styles.footerBackBtnText}>{t('common.back', 'Back')}</Text>
                   </TouchableOpacity>
                 ) : (
                   <TouchableOpacity
@@ -1752,7 +1904,7 @@ export const BookingModal: React.FC = () => {
                     onPress={handleClose}
                   >
                     <Icon name="close" size={14} color="#334155" />
-                    <Text style={styles.footerBackBtnText}>Cancel</Text>
+                    <Text style={styles.footerBackBtnText}>{t('common.cancel', 'Cancel')}</Text>
                   </TouchableOpacity>
                 )}
 
@@ -1760,8 +1912,10 @@ export const BookingModal: React.FC = () => {
                   <Button
                     title={
                       step === 5
-                        ? `Pay & Issue Token (₹${consultationFee})`
-                        : `Continue`
+                        ? paymentMethod === 'QR' || paymentMethod === 'ONLINE_UPI'
+                          ? `Submit Booking & QR Proof (₹${consultationFee})`
+                          : `Confirm Cash Booking (₹${consultationFee})`
+                        : t('booking.next', 'Continue')
                     }
                     onPress={handleNextStep}
                     variant="primary"
@@ -3038,5 +3192,54 @@ const styles = StyleSheet.create({
   calendarSelectedText: {
     fontSize: 12,
     color: '#059669',
+  },
+  couponWalletCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+  },
+  couponWalletTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 8,
+  },
+  couponInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+    marginBottom: 8,
+  },
+  walletToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  walletCheckBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  walletCheckBoxActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  walletToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
   },
 });

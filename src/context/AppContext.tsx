@@ -30,6 +30,8 @@ import {
   adminApi,
   branchApi,
 } from '../services/api';
+import { signOutFirebase } from '../services/firebasePhoneAuth';
+import { translate } from '../i18n';
 
 const STORAGE_KEYS = {
   TOKEN: '@sevasadan_auth_token',
@@ -82,7 +84,76 @@ export type AdminTabType =
   | 'admin_staff'
   | 'admin_services'
   | 'admin_revenue'
-  | 'admin_emr';
+  | 'admin_emr'
+  | 'admin_patients'
+  | 'admin_settings';
+
+const computeIsoDateOffset = (days: number): string => {
+  const safeDays = Number.isFinite(days) && days > 0 ? Math.min(365, Math.round(days)) : 7;
+  const d = new Date();
+  d.setDate(d.getDate() + safeDays);
+  return d.toISOString().split('T')[0];
+};
+
+const mapServerPrescriptionFromAppointment = (a: any): Prescription | null => {
+  const rx = a?.prescription;
+  if (!rx || typeof rx !== 'object' || !rx.diagnosis) return null;
+
+  const rawItems: any[] = Array.isArray(rx.items)
+    ? rx.items
+    : Array.isArray(rx.medications)
+      ? rx.medications
+      : [];
+
+  const medications = rawItems.map((m: any) => ({
+    name: m.name || m.medicineName || 'Medicine',
+    dosage: m.dosage || '',
+    frequency: m.frequency || '1-0-1',
+    duration: m.durationDays ? `${m.durationDays} Days` : m.duration || '5 Days',
+    instructions: m.specialInstructions || m.timing || m.timeOfDay || m.instructions || '',
+  }));
+
+  const adviceText =
+    (Array.isArray(rx.adviceList) && rx.adviceList.length > 0
+      ? rx.adviceList.join('\n')
+      : '') ||
+    rx.clinicalNotes ||
+    rx.advice ||
+    'Take prescribed medications on time.';
+
+  const followUpRaw = rx.nextFollowUpDate || rx.followUpDate || '';
+  const followUpStr = followUpRaw
+    ? String(followUpRaw).includes('T')
+      ? String(followUpRaw).split('T')[0]
+      : String(followUpRaw)
+    : '';
+
+  return {
+    id: rx.id || `rx-${a.id}`,
+    appointmentId: a.id,
+    doctorId: a.doctorId || rx.doctorId,
+    patientName: rx.patientName || a.patientName || a.patient?.name || 'Patient',
+    patientPhone: rx.patientPhone || a.patientPhone || a.patient?.phone || '',
+    doctorName: rx.doctorName || a.doctor?.name || 'Dr. Ankur Deshwali',
+    doctorSpecialization:
+      rx.doctorSpecialization || a.doctor?.specialization || 'Specialist Consultant',
+    clinicName: rx.clinicName || a.branch?.name || 'Janseva Arogyam Hospital',
+    date: a.appointmentDate
+      ? new Date(a.appointmentDate).toISOString().split('T')[0]
+      : rx.date || 'Today',
+    diagnosis: rx.diagnosis,
+    symptomsRecorded: Array.isArray(rx.symptoms)
+      ? rx.symptoms
+      : Array.isArray(a.symptoms)
+        ? a.symptoms
+        : [],
+    medications,
+    advice: adviceText,
+    followUpDays: rx.followUpDays || 7,
+    followUpDate: followUpStr || 'As advised',
+    followUpAdvised: Boolean(followUpStr) && rx.followUpAdvised !== false,
+  };
+};
 
 export type AppTabType =
   | 'home'
@@ -103,6 +174,14 @@ interface AppContextType {
   isAuthenticated: boolean;
   authUser: AuthUser | null;
   login: (id: string, pass: string, role: UserRole) => Promise<boolean>;
+  loginPatientWithFirebaseToken: (phone: string, idToken: string) => Promise<boolean>;
+  registerPatientWithFirebaseToken: (
+    name: string,
+    phone: string,
+    idToken: string
+  ) => Promise<{ success: boolean; user?: AuthUser }>;
+  loginPatientWithMpin: (phone: string, mpin: string) => Promise<boolean>;
+  registerPatientWithMpin: (name: string, phone: string) => Promise<{ success: boolean; mpin: string }>;
   signup: (patientData: {
     name: string;
     phone: string;
@@ -112,6 +191,7 @@ interface AppContextType {
     pass: string;
   }) => Promise<void>;
   logout: () => void;
+  updateAuthUserProfile: (patch: Partial<AuthUser>) => Promise<void>;
 
   // Role & Navigation
   activeRole: UserRole;
@@ -155,6 +235,10 @@ interface AppContextType {
   openRoleSwitcher: () => void;
   closeRoleSwitcher: () => void;
 
+  isAboutDoctorModalOpen: boolean;
+  openAboutDoctorModal: () => void;
+  closeAboutDoctorModal: () => void;
+
   isPrescriptionModalOpen: boolean;
   prescriptionModalApt: Appointment | null;
   openPrescriptionModal: (apt: Appointment) => void;
@@ -184,6 +268,8 @@ interface AppContextType {
     }
   ) => Appointment;
   cancelAppointment: (id: string) => void;
+  rescheduleAppointment: (id: string, appointmentDate: string, timeSlot: string) => Promise<boolean>;
+  discardPendingAppointment: (id: string) => Promise<boolean>;
   advanceQueue: (clinicId: string) => void;
   lookupPatientByPhone: (phone: string) =>
     | {
@@ -200,7 +286,10 @@ interface AppContextType {
   // Doctor Actions
   callNextPatient: (clinicId: string, doctorId: string) => Appointment | null;
   updateAppointmentStatus: (appointmentId: string, status: 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED') => Promise<void>;
-  completeConsultation: (appointmentId: string, rxData?: Partial<Prescription>) => void;
+  completeConsultation: (
+    appointmentId: string,
+    rxData?: Partial<Prescription> & { followUpIsoDate?: string | null }
+  ) => Promise<void>;
   setDoctorDuty: (doctorId: string, status: DoctorDutyStatus) => void;
 
   // Front Desk Actions
@@ -293,6 +382,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
   const [isRoleSwitcherOpen, setIsRoleSwitcherOpen] = useState(false);
+  const [isAboutDoctorModalOpen, setIsAboutDoctorModalOpen] = useState(false);
 
   const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
   const [prescriptionModalApt, setPrescriptionModalApt] = useState<Appointment | null>(null);
@@ -326,14 +416,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const userDisplayMsg =
         serverMessage && serverMessage.length > 5
           ? serverMessage
-          : 'Your session has expired. Please log in again.';
+          : translate('common.sessionExpiredMsg', 'Your session has expired. Please log in again.');
 
       Alert.alert(
-        'Session Expired',
+        translate('common.sessionExpired', 'Session Expired'),
         userDisplayMsg,
         [
           {
-            text: 'Log In Now',
+            text: translate('common.logInNow', 'Log In Now'),
             onPress: () => {
               isHandlingUnauthorized = false;
             },
@@ -497,10 +587,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setIsSyncing(true);
     try {
       if (activeRole === 'PATIENT') {
-        const [aptRes, rxRes] = await Promise.all([
+        const [aptRes, profileRes] = await Promise.all([
           patientApi.getAppointments().catch(() => null),
-          patientApi.getPrescriptions().catch(() => null),
+          patientApi.getProfile().catch(() => null),
         ]);
+
+        const serverUser = (profileRes as any)?.user || (profileRes as any)?.data?.user;
+        if (serverUser && authUser) {
+          const mergedUser: AuthUser = {
+            ...authUser,
+            id: serverUser.id || authUser.id,
+            name: serverUser.name || authUser.name,
+            phone: serverUser.phone || authUser.phone,
+            patientId: serverUser.patientId || authUser.patientId,
+            age: typeof serverUser.age === 'number' ? serverUser.age : authUser.age,
+            walletBalance:
+              typeof serverUser.walletBalance === 'number'
+                ? serverUser.walletBalance
+                : authUser.walletBalance,
+            referralCode: serverUser.referralCode || authUser.referralCode,
+          };
+          setAuthUser(mergedUser);
+          AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(mergedUser)).catch(() => {});
+        }
 
         const rawAptList =
           (aptRes as any)?.appointments ||
@@ -521,53 +630,37 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             doctorName: a.doctor?.name || 'Dr. Ankur Deshwali',
             date: a.appointmentDate ? new Date(a.appointmentDate).toISOString().split('T')[0] : 'Today',
             timeSlot: a.timeSlot || '10:00 AM',
-            patientName: a.patientName || a.patient?.name || authUser?.name || 'Patient',
-            patientPhone: a.patientPhone || a.patient?.phone || authUser?.phone || currentUserPhone,
+            patientName: a.patientName || a.patient?.name || serverUser?.name || authUser?.name || 'Patient',
+            patientPhone: a.patientPhone || a.patient?.phone || serverUser?.phone || authUser?.phone || currentUserPhone,
             patientAge: a.patientAge ? String(a.patientAge) : (a.patient?.age ? String(a.patient.age) : '28'),
             patientGender: (a.patientGender as any) || 'Male',
             reasonForVisit: a.medicalConcerns || (a.symptoms ? (Array.isArray(a.symptoms) ? a.symptoms.join(', ') : a.symptoms) : 'Routine Checkup'),
             symptoms: Array.isArray(a.symptoms) ? a.symptoms : (a.symptoms ? [a.symptoms] : []),
             status: a.status || 'CONFIRMED',
-            paymentMethod: a.paymentMode === 'ONLINE' ? 'ONLINE_UPI' : 'CASH_COUNTER',
-            paymentStatus: a.paymentStatus === 'PENDING' ? 'PENDING' : 'PAID',
-            feePaid: a.fee || 300,
+            paymentMethod: a.paymentMode === 'QR' || a.paymentMode === 'ONLINE' ? 'QR' : 'CASH_COUNTER',
+            paymentStatus: a.paymentStatus || 'PENDING',
+            feePaid: a.amountPaid ?? a.fee ?? 300,
+            utrNumber: a.payment?.utrNumber || undefined,
+            holdExpiresAt: a.holdExpiresAt || undefined,
+            payment: a.payment || null,
             telemedicineConsentAccepted: true,
             createdAt: a.createdAt || new Date().toISOString(),
           }));
           setAppointments(mapped);
+
+          const mappedRx: Prescription[] = rawAptList
+            .map(mapServerPrescriptionFromAppointment)
+            .filter((rx): rx is Prescription => rx !== null);
+
+          if (mappedRx.length > 0) {
+            setPrescriptions((prev) => {
+              const serverIds = new Set(mappedRx.map((m) => m.id));
+              const localOnly = prev.filter((p) => !serverIds.has(p.id));
+              return [...mappedRx, ...localOnly];
+            });
+          }
         } else {
           setAppointments([]);
-        }
-
-        const rawRxList =
-          (rxRes as any)?.prescriptions ||
-          (Array.isArray(rxRes) ? rxRes : null) ||
-          (rxRes as any)?.data?.prescriptions ||
-          (Array.isArray((rxRes as any)?.data) ? (rxRes as any)?.data : null);
-
-        if (Array.isArray(rawRxList) && rawRxList.length > 0) {
-          const mappedRx: Prescription[] = rawRxList.map((r: any) => ({
-            id: r.id || `rx-${Date.now()}`,
-            appointmentId: r.appointmentId || r.id,
-            patientName: r.patientName || r.patient?.name || 'Patient',
-            patientPhone: r.patientPhone || r.patient?.phone || currentUserPhone,
-            doctorName: r.doctorName || r.doctor?.name || 'Dr. Ankur Deshwali',
-            doctorSpecialization: r.doctorSpecialization || 'Specialist Consultant',
-            clinicName: r.branchName || r.clinicName || 'Janseva Arogyam Hospital',
-            date: r.date || 'Today',
-            diagnosis: r.diagnosis || 'Clinical Evaluation Completed',
-            symptomsRecorded: r.symptomsRecorded || [],
-            medications: r.medications || [],
-            advice: r.advice || 'Take prescribed medications on time.',
-            followUpDays: r.followUpDays || 7,
-            followUpDate: r.followUpDate || '15 Sep 2026',
-            followUpAdvised: r.followUpAdvised ?? true,
-          }));
-          setPrescriptions((prev) => {
-            const serverIds = new Set(mappedRx.map((m) => m.id));
-            const localOnly = prev.filter((p) => !serverIds.has(p.id));
-            return [...mappedRx, ...localOnly];
-          });
         }
       } else if (activeRole === 'DOCTOR') {
         const [queueRes, pastRes] = await Promise.all([
@@ -601,13 +694,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             reasonForVisit: a.medicalConcerns || (a.symptoms ? (Array.isArray(a.symptoms) ? a.symptoms.join(', ') : a.symptoms) : 'Consultation'),
             symptoms: Array.isArray(a.symptoms) ? a.symptoms : (a.symptoms ? [a.symptoms] : []),
             status: a.status || 'CONFIRMED',
-            paymentMethod: a.paymentMode === 'ONLINE' ? 'ONLINE_UPI' : 'CASH_COUNTER',
-            paymentStatus: a.paymentStatus || 'PAID',
-            feePaid: a.fee || 300,
+            paymentMethod: a.paymentMode === 'QR' || a.paymentMode === 'ONLINE' ? 'QR' : 'CASH_COUNTER',
+            paymentStatus: a.paymentStatus || 'VERIFIED',
+            feePaid: a.amountPaid ?? a.fee ?? 300,
+            utrNumber: a.payment?.utrNumber || undefined,
+            payment: a.payment || null,
             telemedicineConsentAccepted: true,
             createdAt: a.createdAt || new Date().toISOString(),
           }));
           setAppointments(mapped);
+
+          const mappedDocRx: Prescription[] = rawQueueList
+            .map(mapServerPrescriptionFromAppointment)
+            .filter((rx): rx is Prescription => rx !== null);
+
+          if (mappedDocRx.length > 0) {
+            setPrescriptions((prev) => {
+              const serverIds = new Set(mappedDocRx.map((m) => m.id));
+              const localOnly = prev.filter((p) => !serverIds.has(p.id));
+              return [...mappedDocRx, ...localOnly];
+            });
+          }
         } else {
           setAppointments([]);
         }
@@ -664,9 +771,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             reasonForVisit: a.medicalConcerns || 'OPD Checkup',
             symptoms: Array.isArray(a.symptoms) ? a.symptoms : (a.symptoms ? [a.symptoms] : []),
             status: a.status || 'CONFIRMED',
-            paymentMethod: a.paymentMode === 'ONLINE' ? 'ONLINE_UPI' : 'CASH_COUNTER',
-            paymentStatus: a.paymentStatus || 'PAID',
-            feePaid: a.fee || 300,
+            paymentMethod: a.paymentMode === 'QR' || a.paymentMode === 'ONLINE' ? 'QR' : 'CASH_COUNTER',
+            paymentStatus: a.paymentStatus || 'VERIFIED',
+            feePaid: a.amountPaid ?? a.fee ?? 300,
+            utrNumber: a.payment?.utrNumber || undefined,
+            payment: a.payment || null,
             telemedicineConsentAccepted: true,
             createdAt: a.createdAt || new Date().toISOString(),
           }));
@@ -897,6 +1006,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const openRoleSwitcher = () => setIsRoleSwitcherOpen(true);
   const closeRoleSwitcher = () => setIsRoleSwitcherOpen(false);
 
+  const openAboutDoctorModal = () => setIsAboutDoctorModalOpen(true);
+  const closeAboutDoctorModal = () => setIsAboutDoctorModalOpen(false);
+
   const openPrescriptionModal = (apt: Appointment) => {
     setPrescriptionModalApt(apt);
     setIsPrescriptionModalOpen(true);
@@ -909,8 +1021,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const openVideoCall = (apt: Appointment) => {
     if (activeRole !== 'DOCTOR' && activeRole !== 'PATIENT') {
       Alert.alert(
-        'Access Restricted',
-        'Live video consultations are exclusively reserved between Doctor and Patient roles.'
+        translate('common.accessRestricted', 'Access Restricted'),
+        translate('common.accessRestrictedMsg', 'Live video consultations are exclusively reserved between Doctor and Patient roles.')
       );
       return;
     }
@@ -923,6 +1035,231 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   /**
+   * Login Patient with Verified Firebase Phone OTP ID Token
+   */
+  const loginPatientWithFirebaseToken = async (
+    phone: string,
+    idToken: string
+  ): Promise<boolean> => {
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+
+    try {
+      const res = await authApi.loginPatientWithOtp(cleanPhone, idToken);
+      if (res?.accessToken) {
+        apiClient.setToken(res.accessToken);
+        if (res?.refreshToken) {
+          apiClient.setRefreshToken(res.refreshToken);
+        }
+        const patientName = res?.user?.name || 'Patient';
+        const patientPhone = res?.user?.phone || cleanPhone;
+        if (patientPhone) {
+          setCurrentUserPhone(patientPhone);
+        }
+        setActiveRole('PATIENT');
+        const patientAuthUser: AuthUser = {
+          id: res?.user?.id || cleanPhone,
+          name: patientName,
+          email: res?.user?.email,
+          phone: patientPhone,
+          role: 'PATIENT',
+          clinicId: 'sarangpur',
+        };
+        setAuthUser(patientAuthUser);
+        setIsAuthenticated(true);
+        setActiveTab('home');
+
+        await saveSession(
+          res.accessToken,
+          patientAuthUser,
+          'PATIENT',
+          patientPhone,
+          undefined,
+          undefined,
+          res.refreshToken
+        );
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      const msg =
+        (typeof err?.message === 'string' && err.message) ||
+        (typeof err === 'string' && err) ||
+        'Failed to verify OTP login with server.';
+      Alert.alert(translate('auth.signInFailed', 'Sign In Failed'), msg);
+      return false;
+    }
+  };
+
+  /**
+   * Register Patient with Verified Firebase Phone OTP ID Token
+   */
+  const registerPatientWithFirebaseToken = async (
+    name: string,
+    phone: string,
+    idToken: string
+  ): Promise<{ success: boolean; user?: AuthUser }> => {
+    const cleanName = name.trim();
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+
+    try {
+      const res = await authApi.registerPatientWithOtp(cleanName, cleanPhone, idToken);
+      if (res?.accessToken) {
+        apiClient.setToken(res.accessToken);
+        if (res?.refreshToken) {
+          apiClient.setRefreshToken(res.refreshToken);
+        }
+        const patientName = res?.user?.name || cleanName;
+        const patientPhone = res?.user?.phone || cleanPhone;
+        if (patientPhone) {
+          setCurrentUserPhone(patientPhone);
+        }
+        setActiveRole('PATIENT');
+        const patientAuthUser: AuthUser = {
+          id: res?.user?.id || cleanPhone,
+          name: patientName,
+          email: res?.user?.email,
+          phone: patientPhone,
+          role: 'PATIENT',
+          clinicId: 'sarangpur',
+        };
+        setAuthUser(patientAuthUser);
+        setIsAuthenticated(true);
+        setActiveTab('home');
+
+        await saveSession(
+          res.accessToken,
+          patientAuthUser,
+          'PATIENT',
+          patientPhone,
+          undefined,
+          undefined,
+          res.refreshToken
+        );
+        return { success: true, user: patientAuthUser };
+      }
+      return { success: false };
+    } catch (err: any) {
+      const msg =
+        (typeof err?.message === 'string' && err.message) ||
+        (typeof err === 'string' && err) ||
+        'Failed to create patient account. Please try again.';
+      Alert.alert(translate('auth.registrationFailed', 'Registration Failed'), msg);
+      return { success: false };
+    }
+  };
+
+  /**
+   * Login Patient with 4-Digit MPIN (Default: 0786)
+   */
+  const loginPatientWithMpin = async (phone: string, mpin: string): Promise<boolean> => {
+    const cleanPhone = phone.replace(/\D/g, '');
+    const cleanMpin = mpin.trim();
+
+    try {
+      const res = await authApi.loginPatientWithMpin(cleanPhone, cleanMpin);
+      if (res?.accessToken) {
+        apiClient.setToken(res.accessToken);
+        if (res?.refreshToken) {
+          apiClient.setRefreshToken(res.refreshToken);
+        }
+        const patientName = res?.user?.name || 'Patient';
+        const patientPhone = res?.user?.phone || cleanPhone;
+        if (patientPhone) {
+          setCurrentUserPhone(patientPhone);
+        }
+        setActiveRole('PATIENT');
+        const patientAuthUser: AuthUser = {
+          id: res?.user?.id || cleanPhone,
+          name: patientName,
+          email: res?.user?.email,
+          phone: patientPhone,
+          role: 'PATIENT',
+          clinicId: 'sarangpur',
+        };
+        setAuthUser(patientAuthUser);
+        setIsAuthenticated(true);
+        setActiveTab('home');
+
+        await saveSession(
+          res.accessToken,
+          patientAuthUser,
+          'PATIENT',
+          patientPhone,
+          undefined,
+          undefined,
+          res.refreshToken
+        );
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      const msg =
+        (typeof err?.message === 'string' && err.message) ||
+        (typeof err === 'string' && err) ||
+        'Failed to log in with MPIN. Please check your mobile number and MPIN.';
+      Alert.alert(translate('auth.signInFailed', 'Sign In Failed'), msg);
+      return false;
+    }
+  };
+
+  /**
+   * Register Patient with 4-Digit MPIN (Default: 0786)
+   */
+  const registerPatientWithMpin = async (
+    name: string,
+    phone: string
+  ): Promise<{ success: boolean; mpin: string }> => {
+    const cleanName = name.trim();
+    const cleanPhone = phone.replace(/\D/g, '');
+
+    try {
+      const res = await authApi.registerPatientWithMpin(cleanName, cleanPhone);
+      const mpin = res?.mpin || '0786';
+      if (res?.accessToken) {
+        apiClient.setToken(res.accessToken);
+        if (res?.refreshToken) {
+          apiClient.setRefreshToken(res.refreshToken);
+        }
+        const patientName = res?.user?.name || cleanName;
+        const patientPhone = res?.user?.phone || cleanPhone;
+        if (patientPhone) {
+          setCurrentUserPhone(patientPhone);
+        }
+        setActiveRole('PATIENT');
+        const patientAuthUser: AuthUser = {
+          id: res?.user?.id || cleanPhone,
+          name: patientName,
+          email: res?.user?.email,
+          phone: patientPhone,
+          role: 'PATIENT',
+          clinicId: 'sarangpur',
+        };
+        setAuthUser(patientAuthUser);
+        setIsAuthenticated(true);
+        setActiveTab('home');
+
+        await saveSession(
+          res.accessToken,
+          patientAuthUser,
+          'PATIENT',
+          patientPhone,
+          undefined,
+          undefined,
+          res.refreshToken
+        );
+      }
+      return { success: true, mpin };
+    } catch (err: any) {
+      const msg =
+        (typeof err?.message === 'string' && err.message) ||
+        (typeof err === 'string' && err) ||
+        'Failed to create patient account. Please try again.';
+      Alert.alert(translate('auth.registrationFailed', 'Registration Failed'), msg);
+      return { success: false, mpin: '0786' };
+    }
+  };
+
+  /**
    * Universal Dynamic Login for all 4 Roles
    */
   const login = async (id: string, pass: string, role: UserRole): Promise<boolean> => {
@@ -931,6 +1268,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     try {
       if (role === 'PATIENT') {
+        // If 10 digit number and 4 digit MPIN, attempt MPIN login
+        const numericId = cleanId.replace(/\D/g, '');
+        if (numericId.length === 10 && cleanPass.length === 4) {
+          return await loginPatientWithMpin(numericId, cleanPass);
+        }
+
         // Patient OTP verification flow (/api/v1/auth/patient/verify-otp)
         try {
           const verifyRes = await authApi.verifyPatientOtp({
@@ -978,7 +1321,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             (typeof apiErr?.message === 'string' && apiErr.message) ||
             (typeof apiErr === 'string' && apiErr) ||
             'Invalid verification code. Please check and try again.';
-          Alert.alert('Verification Failed', msg);
+          Alert.alert(translate('auth.registrationFailed', 'Verification Failed'), msg);
           return false;
         }
       }
@@ -1037,14 +1380,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           (typeof authErr?.message === 'string' && authErr.message) ||
           (typeof authErr === 'string' && authErr) ||
           'Invalid email or password.';
-        Alert.alert('Authentication Failed', msg);
+        Alert.alert(translate('auth.signInFailed', 'Authentication Failed'), msg);
         return false;
       }
     } catch (generalError: any) {
       const msg =
         (typeof generalError?.message === 'string' && generalError.message) ||
         'An unexpected error occurred.';
-      Alert.alert('Login Error', msg);
+      Alert.alert(translate('auth.loginError', 'Login Error'), msg);
       return false;
     }
 
@@ -1099,12 +1442,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     await saveSession(token, newPatientUser, 'PATIENT', cleanPhone, undefined, undefined, refreshToken);
   };
 
+  const updateAuthUserProfile = async (patch: Partial<AuthUser>) => {
+    setAuthUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
+
   const logout = async () => {
     try {
       await authApi.logout().catch(() => {});
     } catch (e) {
       // Ignore
     }
+    await signOutFirebase();
     await clearSession();
     apiClient.setToken(null);
     apiClient.setRefreshToken(null);
@@ -1163,21 +1516,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const bookedId = data.id || `apt-${Date.now()}`;
 
-    // Background API Sync
-    patientApi.bookAppointment({
-      doctorId: data.doctorId,
-      branchId: data.clinicId,
-      bookingMode: data.consultationMode === 'ONLINE_VIDEO' ? 'VIRTUAL' : 'PHYSICAL',
-      appointmentDate: data.date || new Date().toISOString(),
-      timeSlot: data.timeSlot || '10:00 AM',
-      symptoms: data.symptoms || [],
-      medicalConcerns: data.reasonForVisit,
-      paymentMode: data.paymentMethod === 'ONLINE_UPI' ? 'ONLINE' : 'CASH',
-      patientName: data.patientName,
-      patientAge: data.patientAge,
-    }).catch(() => {
-      console.log('[BOOKING] Processed in local state');
-    });
+    // Background API Sync only when not already created via server booking modal
+    if (!data.id) {
+      patientApi.bookAppointment({
+        doctorId: data.doctorId,
+        branchId: data.clinicId,
+        bookingMode: data.consultationMode === 'ONLINE_VIDEO' ? 'VIRTUAL' : 'PHYSICAL',
+        appointmentDate: data.date || new Date().toISOString().split('T')[0],
+        timeSlot: data.timeSlot || '10:00 AM',
+        symptoms: data.symptoms || [],
+        medicalConcerns: data.reasonForVisit,
+        paymentMode: 'CASH',
+        consentAccepted: true,
+        patientName: data.patientName,
+        patientAge: data.patientAge,
+        patientPhone: data.patientPhone,
+      }).catch(() => {
+        console.log('[BOOKING] Processed in local state');
+      });
+    }
 
     // Update queue total
     setQueueStatuses((prev) => ({
@@ -1267,6 +1624,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
   };
 
+  const rescheduleAppointment = async (
+    id: string,
+    appointmentDate: string,
+    timeSlot: string
+  ): Promise<boolean> => {
+    if (activeRole === 'DOCTOR') {
+      await doctorApi.rescheduleAppointment(id, appointmentDate, timeSlot);
+    } else {
+      await patientApi.rescheduleAppointment(id, appointmentDate, timeSlot);
+    }
+    setAppointments((prev) =>
+      prev.map((apt) =>
+        apt.id === id
+          ? {
+              ...apt,
+              date: appointmentDate,
+              timeSlot,
+            }
+          : apt
+      )
+    );
+    return true;
+  };
+
+  const discardPendingAppointment = async (id: string): Promise<boolean> => {
+    await patientApi.cancelPendingAppointment(id);
+    setAppointments((prev) => prev.filter((apt) => apt.id !== id));
+    return true;
+  };
+
   const advanceQueue = (clinicId: string) => {
     setQueueStatuses((prev) => {
       const q = prev[clinicId];
@@ -1325,18 +1712,81 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
   };
 
-  const completeConsultation = (appointmentId: string, rxData?: Partial<Prescription>) => {
-    doctorApi.updateAppointmentStatus(appointmentId, 'COMPLETED').catch(() => {});
+  const completeConsultation = async (
+    appointmentId: string,
+    rxData?: Partial<Prescription> & { followUpIsoDate?: string | null }
+  ) => {
+    const apt = appointments.find((a) => a.id === appointmentId);
+
     if (rxData && rxData.diagnosis) {
-      doctorApi.writePrescription(appointmentId, rxData).catch(() => {});
+      const followUpIso =
+        rxData.followUpAdvised === false
+          ? null
+          : rxData.followUpIsoDate || computeIsoDateOffset(rxData.followUpDays || 7);
+
+      const items = (rxData.medications || [])
+        .filter((m) => m.name && m.name.trim().length > 0)
+        .map((m) => ({
+          name: m.name.trim(),
+          dosage: m.dosage?.trim() || '',
+          frequency: m.frequency?.trim() || 'As directed',
+          durationDays: Math.max(
+            1,
+            Math.min(365, parseInt(String(m.duration || '5').replace(/[^0-9]/g, ''), 10) || 5)
+          ),
+          ...(m.instructions?.trim() ? { timing: m.instructions.trim() } : {}),
+        }));
+
+      const adviceList = (rxData.advice || '')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const parsedAge = parseInt(String(apt?.patientAge || '').replace(/[^0-9]/g, ''), 10);
+
+      await doctorApi.writePrescription(appointmentId, {
+        diagnosis: rxData.diagnosis.trim(),
+        symptoms: rxData.symptomsRecorded || apt?.symptoms || [],
+        items:
+          items.length > 0
+            ? items
+            : [
+                {
+                  name: 'Supportive Care',
+                  dosage: 'As advised',
+                  frequency: 'As directed',
+                  durationDays: 5,
+                },
+              ],
+        nextFollowUpDate: followUpIso,
+        ...(rxData.advice?.trim() ? { clinicalNotes: rxData.advice.trim() } : {}),
+        ...(adviceList.length > 0 ? { adviceList } : {}),
+        ...(rxData.patientName || apt?.patientName
+          ? { patientName: rxData.patientName || apt?.patientName }
+          : {}),
+        ...(Number.isFinite(parsedAge) && parsedAge > 0 ? { patientAge: parsedAge } : {}),
+        ...(apt?.patientGender ? { patientGender: apt.patientGender } : {}),
+        ...(rxData.patientPhone || apt?.patientPhone
+          ? { patientPhone: rxData.patientPhone || apt?.patientPhone }
+          : {}),
+        ...(rxData.clinicName || apt?.clinicName
+          ? { clinicName: rxData.clinicName || apt?.clinicName }
+          : {}),
+      });
     }
+
+    await doctorApi.updateAppointmentStatus(appointmentId, 'COMPLETED').catch(() => {});
 
     setAppointments((prev) =>
       prev.map((a) => (a.id === appointmentId ? { ...a, status: 'COMPLETED' } : a))
     );
 
     if (rxData && rxData.diagnosis) {
-      const apt = appointments.find((a) => a.id === appointmentId);
+      const followUpIso =
+        rxData.followUpAdvised === false
+          ? 'As advised'
+          : rxData.followUpIsoDate || computeIsoDateOffset(rxData.followUpDays || 7);
+
       const newRx: Prescription = {
         id: `rx-${Date.now()}`,
         appointmentId,
@@ -1346,13 +1796,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         doctorName: rxData.doctorName || apt?.doctorName || 'Dr. Ankur Deshwali',
         doctorSpecialization: rxData.doctorSpecialization || 'Super Specialty OPD',
         clinicName: rxData.clinicName || apt?.clinicName || 'Sarangpur Branch',
-        date: 'Today',
+        date: new Date().toISOString().split('T')[0],
         diagnosis: rxData.diagnosis,
         symptomsRecorded: rxData.symptomsRecorded || apt?.symptoms || [],
         medications: rxData.medications || [],
         advice: rxData.advice || 'Follow prescription guidelines. Rest well.',
         followUpDays: rxData.followUpDays || 7,
-        followUpDate: rxData.followUpDate || '15 Sep 2026',
+        followUpDate: rxData.followUpDate || followUpIso,
         followUpAdvised: rxData.followUpAdvised ?? true,
       };
       addPrescription(newRx);
@@ -1405,24 +1855,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Admin Operations - Branches
+  const normalizePhone10 = (raw?: string, fallback: string = '9826011223'): string => {
+    const digits = (raw || '').replace(/\D/g, '');
+    const clean = digits.length >= 10 ? digits.slice(-10) : fallback;
+    return /^\d{10}$/.test(clean) ? clean : fallback;
+  };
+
   const addAdminBranch = async (branch: Clinic) => {
     setAdminBranches((prev) => [...prev, branch]);
     try {
+      const reception10 = normalizePhone10(branch.phone, '9826011223');
+      const emergency10 = normalizePhone10(branch.emergencyHelpline, reception10);
       const res = await branchApi.createBranch({
         name: branch.name,
-        title: branch.shortName || branch.name,
-        shortName: branch.shortName,
-        code: branch.tokenPrefix,
-        tokenPrefix: branch.tokenPrefix,
-        address: branch.address,
+        title: branch.fullName || branch.shortName || branch.name,
         city: branch.city || 'Rajgarh',
-        state: branch.state || 'Madhya Pradesh',
-        phone: branch.phone,
-        receptionPhone: branch.phone,
-        operatingHours: branch.operatingHours,
-        slotIntervalMinutes: branch.slotIntervalMinutes,
+        address: branch.address || 'Hospital Road, MP',
+        receptionPhone: reception10,
+        emergencyPhone: emergency10,
+        operatingHours: branch.operatingHours || 'Monday – Saturday: 08:00 AM – 08:00 PM',
+        opdSlotInterval: Math.max(1, Math.min(30, Number(branch.slotIntervalMinutes) || 15)),
       });
-      const created = (res as any)?.data?.branch || (res as any)?.data;
+      const created = (res as any)?.data?.branch || (res as any)?.branch || (res as any)?.data;
       if (created && created.id) {
         setAdminBranches((prev) =>
           prev.map((b) => (b.id === branch.id ? { ...b, id: created.id } : b))
@@ -1436,17 +1890,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateAdminBranch = async (branch: Clinic) => {
     setAdminBranches((prev) => prev.map((b) => (b.id === branch.id ? branch : b)));
     try {
+      const reception10 = normalizePhone10(branch.phone, '9826011223');
+      const emergency10 = normalizePhone10(branch.emergencyHelpline, reception10);
       await branchApi.updateBranch(branch.id, {
         name: branch.name,
-        title: branch.shortName || branch.name,
-        code: branch.tokenPrefix,
-        address: branch.address,
-        city: branch.city,
-        state: branch.state,
-        phone: branch.phone,
-        receptionPhone: branch.phone,
-        operatingHours: branch.operatingHours,
-        slotIntervalMinutes: branch.slotIntervalMinutes,
+        title: branch.fullName || branch.shortName || branch.name,
+        address: branch.address || 'Hospital Road, MP',
+        city: branch.city || 'Rajgarh',
+        receptionPhone: reception10,
+        emergencyPhone: emergency10,
+        operatingHours: branch.operatingHours || 'Monday – Saturday: 08:00 AM – 08:00 PM',
+        opdSlotInterval: Math.max(1, Math.min(30, Number(branch.slotIntervalMinutes) || 15)),
       });
     } catch (err: any) {
       console.warn('API updateAdminBranch error:', err?.message || err);
@@ -1578,14 +2032,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const addCareService = async (service: CareService) => {
     setCareServices((prev) => [...prev, service]);
     try {
+      const validCat =
+        service.category === 'PHARMACY' ||
+        service.category === 'DIAGNOSTICS' ||
+        service.category === 'LABORATORY'
+          ? service.category
+          : 'DIAGNOSTICS';
+      const resolvedDoctorId =
+        (service as any).doctorId || adminDoctors[0]?.id || doctors[0]?.id || activeDoctorId || undefined;
       const res = await adminApi.createCareService({
         name: service.name,
-        category: service.category,
+        category: validCat,
         price: service.price,
         description: service.description,
-        doctorId: activeDoctorId || undefined,
+        doctorId: resolvedDoctorId,
       });
-      const created = (res as any)?.data?.service || (res as any)?.data;
+      const created = (res as any)?.data?.service || (res as any)?.service || (res as any)?.data;
       if (created && created.id) {
         setCareServices((prev) =>
           prev.map((s) => (s.id === service.id ? { ...s, id: created.id } : s))
@@ -1677,8 +2139,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isAuthenticated,
         authUser,
         login,
+        loginPatientWithFirebaseToken,
+        registerPatientWithFirebaseToken,
+        loginPatientWithMpin,
+        registerPatientWithMpin,
         signup,
         logout,
+        updateAuthUserProfile,
         activeRole,
         setActiveRole: handleSetActiveRole,
         activeDoctorId,
@@ -1709,6 +2176,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         isRoleSwitcherOpen,
         openRoleSwitcher,
         closeRoleSwitcher,
+        isAboutDoctorModalOpen,
+        openAboutDoctorModal,
+        closeAboutDoctorModal,
         isPrescriptionModalOpen,
         prescriptionModalApt,
         openPrescriptionModal,
@@ -1726,6 +2196,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         refreshRoleData,
         createAppointment,
         cancelAppointment,
+        rescheduleAppointment,
+        discardPendingAppointment,
         advanceQueue,
         lookupPatientByPhone,
         addPrescription,

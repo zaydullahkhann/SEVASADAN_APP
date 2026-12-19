@@ -14,6 +14,7 @@ import { typography } from '../../theme/typography';
 import { Icon, IconName } from './Icon';
 import { HospitalLogo } from './HospitalLogo';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 
 export const Header: React.FC = () => {
   const {
@@ -29,21 +30,23 @@ export const Header: React.FC = () => {
     activeAdminTab,
   } = useApp();
 
+  const { t, language, toggleLanguage, isHindi } = useTranslation();
+
   const currentDoctor = doctors.find((d) => d.id === activeDoctorId) || doctors[0];
 
   const handleEmergencyCall = () => {
     const helpline = '18007382723';
     Alert.alert(
-      '24x7 Emergency Medical Helpline',
-      'Dial JANSEVA AROGYAM 24-hour trauma, neonatal & emergency helpline (Toll Free: 1800-7382-723)?',
+      t('header.emergencyTitle', '24x7 Emergency Medical Helpline'),
+      t('header.emergencyMessage', 'Dial JANSEVA AROGYAM 24-hour trauma, neonatal & emergency helpline (Toll Free: 1800-7382-723)?'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel', 'Cancel'), style: 'cancel' },
         {
-          text: 'Call Now',
+          text: t('common.callNow', 'Call Now'),
           style: 'destructive',
           onPress: () => {
             Linking.openURL(`tel:${helpline}`).catch(() => {
-              Alert.alert('Helpline Number', 'Dial 1800-7382-723 or +91 98260 11223');
+              Alert.alert(t('common.emergencyHelpline', 'Helpline Number'), 'Dial 1800-7382-723 or +91 98260 11223');
             });
           },
         },
@@ -54,12 +57,12 @@ export const Header: React.FC = () => {
   const getRoleLabel = (): { label: string; icon: IconName; bg: string; text: string } | null => {
     switch (activeRole) {
       case 'ADMIN':
-        return { label: 'Super Admin', icon: 'shield', bg: '#EDE9FE', text: '#6D28D9' };
+        return { label: t('header.superAdmin', 'Super Admin'), icon: 'shield', bg: '#EDE9FE', text: '#6D28D9' };
       case 'FRONT_DESK':
-        return { label: 'Front Desk', icon: 'token', bg: '#FEF3C7', text: '#92400E' };
+        return { label: t('header.frontDesk', 'Front Desk'), icon: 'token', bg: '#FEF3C7', text: '#92400E' };
       case 'DOCTOR':
         return {
-          label: authUser?.name ? `Dr. ${authUser.name.replace(/^Dr\.?\s*/i, '')}` : (currentDoctor?.name || 'Doctor'),
+          label: authUser?.name ? `Dr. ${authUser.name.replace(/^Dr\.?\s*/i, '')}` : (currentDoctor?.name || t('header.doctor', 'Doctor')),
           icon: 'stethoscope',
           bg: '#D1FAE5',
           text: '#065F46',
@@ -73,21 +76,21 @@ export const Header: React.FC = () => {
   const getAdminTabName = (): string => {
     switch (activeAdminTab) {
       case 'admin_overview':
-        return 'Overview';
+        return t('nav.overview', 'Overview');
       case 'admin_branches':
-        return 'Branches & OPD';
+        return t('nav.branches', 'Branches & OPD');
       case 'admin_doctors':
-        return 'Doctors Roster';
+        return t('nav.doctorsRoster', 'Doctors Roster');
       case 'admin_staff':
-        return 'Desk Staff';
+        return t('nav.deskStaff', 'Desk Staff');
       case 'admin_services':
-        return 'Lab & Care Services';
+        return t('nav.labServices', 'Lab & Care Services');
       case 'admin_revenue':
-        return 'Revenue Audit';
+        return t('nav.revenueAudit', 'Revenue Audit');
       case 'admin_emr':
-        return 'EMR Logs';
+        return t('nav.emrLogs', 'EMR Logs');
       default:
-        return 'Admin Console';
+        return t('header.adminConsole', 'Admin Console');
     }
   };
 
@@ -115,22 +118,34 @@ export const Header: React.FC = () => {
           <HospitalLogo size={28} badgeBg="#FFFFFF" color={colors.primary} style={styles.logoBadge} />
           <View style={{ flex: 1 }}>
             <Text style={styles.brandTitle} numberOfLines={1}>
-              {activeRole === 'ADMIN' ? 'JANSEVA ADMIN' : 'JANSEVA AROGYAM'}
+              {activeRole === 'ADMIN' ? t('header.jansevaAdmin', 'JANSEVA ADMIN') : t('header.jansevaArogyam', 'JANSEVA AROGYAM')}
             </Text>
             <Text style={styles.brandSubtitle} numberOfLines={1}>
               {activeRole === 'ADMIN'
                 ? `Console • ${getAdminTabName()}`
                 : activeRole === 'FRONT_DESK'
-                ? 'Reception & OPD Token Desk'
+                ? t('header.receptionSubtitle', 'Reception & OPD Token Desk')
                 : activeRole === 'DOCTOR'
-                ? 'Doctor Consultation Chamber'
-                : 'Specialist OPD & Telemedicine'}
+                ? t('header.doctorSubtitle', 'Doctor Consultation Chamber')
+                : t('header.specialistSubtitle', 'Specialist OPD & Telemedicine')}
             </Text>
           </View>
         </View>
 
         {/* Actions Row */}
         <View style={styles.actionsRow}>
+          {/* Quick Language Toggle Pill */}
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={toggleLanguage}
+            style={styles.langToggleBtn}
+            accessibilityLabel="Switch language"
+          >
+            <Text style={styles.langToggleText}>
+              {isHindi ? 'हि' : 'EN'}
+            </Text>
+          </TouchableOpacity>
+
           {roleInfo && (
             <View style={[styles.roleBadge, { backgroundColor: roleInfo.bg }]}>
               <Icon name={roleInfo.icon} size={11} color={roleInfo.text} />
@@ -147,16 +162,16 @@ export const Header: React.FC = () => {
               style={styles.emergencyBtn}
             >
               <Icon name="phone" size={12} color={colors.white} />
-              <Text style={styles.emergencyText}>Emergency</Text>
+              <Text style={styles.emergencyText}>{t('header.emergencyBtn', 'Emergency')}</Text>
             </TouchableOpacity>
           )}
 
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => {
-              Alert.alert('Sign Out', 'Sign out of this session and return to the Login screen?', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign Out', style: 'destructive', onPress: logout },
+              Alert.alert(t('common.signOut', 'Sign Out'), 'Sign out of this session and return to the Login screen?', [
+                { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+                { text: t('common.signOut', 'Sign Out'), style: 'destructive', onPress: logout },
               ]);
             }}
             style={styles.logoutBtn}
@@ -170,7 +185,7 @@ export const Header: React.FC = () => {
       {activeRole === 'DOCTOR' && currentDoctor && (
         <View style={styles.doctorSubBar}>
           <View style={styles.dutyInfo}>
-            <Text style={styles.dutyLabel}>Status:</Text>
+            <Text style={styles.dutyLabel}>{t('common.status', 'Status')}:</Text>
             <TouchableOpacity
               onPress={() =>
                 setDoctorDuty(
@@ -363,5 +378,20 @@ const styles = StyleSheet.create({
     color: colors.primaryLight,
     fontWeight: typography.weights.bold,
     marginRight: 2,
+  },
+  langToggleBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingVertical: 3,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  langToggleText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

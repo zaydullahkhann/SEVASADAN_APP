@@ -14,6 +14,7 @@ import { useApp } from '../../context/AppContext';
 import { Icon } from '../common/Icon';
 import { DoctorAvatar } from '../common/DoctorAvatar';
 import { Badge } from '../common/Badge';
+import { useTranslation } from '../../i18n';
 
 interface Step2Props {
   consultationMode: ConsultationMode;
@@ -30,6 +31,7 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
   onSelectClinic,
   onSelectDoctor,
 }) => {
+  const { t } = useTranslation();
   const { doctors, adminBranches } = useApp();
   const availableDoctors = doctors;
   const availableClinics = adminBranches;
@@ -73,12 +75,12 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
-            {isOnline ? 'Preferred Base Clinic Branch' : '1. Select Clinic Branch'}
+            {isOnline ? t('booking.preferredBranch', 'Preferred Base Clinic Branch') : t('booking.selectBranch', '1. Select Clinic Branch')}
           </Text>
           <Text style={styles.sectionSubtitle}>
             {isOnline
-              ? 'Nearest clinic for medical records & medicines'
-              : 'Choose the center you will visit in-person'}
+              ? t('booking.nearestClinicSub', 'Nearest clinic for medical records & medicines')
+              : t('booking.inPersonSub', 'Choose the center you will visit in-person')}
           </Text>
         </View>
 
@@ -130,9 +132,9 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
       {/* 2. Doctor Selection */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>2. Select Specialist Doctor</Text>
+          <Text style={styles.sectionTitle}>{t('booking.selectDoctor', '2. Select Specialist Doctor')}</Text>
           <Text style={styles.sectionSubtitle}>
-            Experienced specialists available for your consultation
+            {t('booking.specialistsAvailableSub', 'Experienced specialists available for your consultation')}
           </Text>
         </View>
 
@@ -175,7 +177,7 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
                         {doc.name}
                       </Text>
                       {doc.isHeadSurgeon && (
-                        <Badge label="Chief Surgeon" variant="primary" size="sm" />
+                        <Badge label={t('common.chiefSurgeon', 'Chief Surgeon')} variant="primary" size="sm" />
                       )}
                     </View>
 
@@ -187,7 +189,7 @@ export const Step2BranchDoctor: React.FC<Step2Props> = ({
                   </View>
 
                   <View style={styles.feeContainer}>
-                    <Text style={styles.feeLabel}>Fee</Text>
+                    <Text style={styles.feeLabel}>{t('common.fees', 'Fee')}</Text>
                     <Text style={styles.feeAmount}>₹{fee}</Text>
                     <View
                       style={[

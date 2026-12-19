@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -23,18 +23,24 @@ import { DoctorAvatar } from '../../components/common/DoctorAvatar';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
 import { Button } from '../../components/common/Button';
+import { PendingQrPaymentsPanel } from '../../components/common/PendingQrPaymentsPanel';
+import { adminApi } from '../../services/api';
+import { useTranslation } from '../../i18n';
 
 const ADMIN_MODULE_TABS = [
-  { id: 'admin_overview', label: 'Overview', icon: 'activity' },
-  { id: 'admin_branches', label: 'Branches', icon: 'hospital' },
-  { id: 'admin_doctors', label: 'Doctors', icon: 'stethoscope' },
-  { id: 'admin_staff', label: 'Staff', icon: 'users' },
-  { id: 'admin_services', label: 'Services', icon: 'prescription' },
-  { id: 'admin_revenue', label: 'Revenue', icon: 'receipt' },
-  { id: 'admin_emr', label: 'EMR Logs', icon: 'calendar' },
+  { id: 'admin_overview', key: 'admin.overview', fallback: 'Overview', icon: 'activity' },
+  { id: 'admin_branches', key: 'admin.branches', fallback: 'Branches', icon: 'hospital' },
+  { id: 'admin_doctors', key: 'admin.doctors', fallback: 'Doctors', icon: 'stethoscope' },
+  { id: 'admin_staff', key: 'admin.staff', fallback: 'Staff', icon: 'users' },
+  { id: 'admin_patients', key: 'admin.patients', fallback: 'Patients', icon: 'user' },
+  { id: 'admin_services', key: 'admin.services', fallback: 'Services', icon: 'prescription' },
+  { id: 'admin_revenue', key: 'admin.revenue', fallback: 'Revenue', icon: 'receipt' },
+  { id: 'admin_emr', key: 'admin.emrLogs', fallback: 'EMR Logs', icon: 'calendar' },
+  { id: 'admin_settings', key: 'admin.settings', fallback: 'Settings', icon: 'shield' },
 ] as const;
 
 export const AdminDashboardScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeAdminTab,
     setActiveAdminTab,
@@ -74,6 +80,73 @@ export const AdminDashboardScreen: React.FC = () => {
   const [emrSearch, setEmrSearch] = useState('');
   const [emrFilter, setEmrFilter] = useState<'ALL' | 'CONFIRMED' | 'COMPLETED' | 'RESCHEDULED' | 'PENDING'>('ALL');
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<string>('ALL');
+
+  // Admin Patients Directory & Settings state
+  const [adminPatients, setAdminPatients] = useState<any[]>([]);
+  const [patientSearch, setPatientSearch] = useState('');
+  const [loadingPatients, setLoadingPatients] = useState(false);
+
+  const [settingsForm, setSettingsForm] = useState({
+    REFERRAL_BONUS_AMOUNT: '50',
+    REFERRAL_DISCOUNT_PERCENT: '10',
+    COMMISSION_RATE_DOCTOR: '0',
+    COMMISSION_RATE_PHARMACY: '0',
+    COMMISSION_RATE_DIAGNOSTICS: '0',
+    COMMISSION_RATE_LABORATORY: '0',
+  });
+  const [loadingSettings, setLoadingSettings] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    if (activeAdminTab === 'admin_patients') {
+      setLoadingPatients(true);
+      adminApi
+        .getPatients()
+        .then((res) => {
+          const list = (res as any)?.patients || (res as any)?.data?.patients || [];
+          setAdminPatients(Array.isArray(list) ? list : []);
+        })
+        .catch(() => setAdminPatients([]))
+        .finally(() => setLoadingPatients(false));
+    } else if (activeAdminTab === 'admin_settings') {
+      setLoadingSettings(true);
+      adminApi
+        .getSettings()
+        .then((res) => {
+          const s = (res as any)?.settings || (res as any)?.data?.settings || {};
+          setSettingsForm((prev) => ({
+            REFERRAL_BONUS_AMOUNT: String(s.REFERRAL_BONUS_AMOUNT ?? prev.REFERRAL_BONUS_AMOUNT),
+            REFERRAL_DISCOUNT_PERCENT: String(s.REFERRAL_DISCOUNT_PERCENT ?? prev.REFERRAL_DISCOUNT_PERCENT),
+            COMMISSION_RATE_DOCTOR: String(s.COMMISSION_RATE_DOCTOR ?? prev.COMMISSION_RATE_DOCTOR),
+            COMMISSION_RATE_PHARMACY: String(s.COMMISSION_RATE_PHARMACY ?? prev.COMMISSION_RATE_PHARMACY),
+            COMMISSION_RATE_DIAGNOSTICS: String(s.COMMISSION_RATE_DIAGNOSTICS ?? prev.COMMISSION_RATE_DIAGNOSTICS),
+            COMMISSION_RATE_LABORATORY: String(s.COMMISSION_RATE_LABORATORY ?? prev.COMMISSION_RATE_LABORATORY),
+          }));
+        })
+        .catch(() => {})
+        .finally(() => setLoadingSettings(false));
+    }
+  }, [activeAdminTab]);
+
+  const handleSaveSettings = async () => {
+    setSavingSettings(true);
+    try {
+      const payload = {
+        REFERRAL_BONUS_AMOUNT: Number(settingsForm.REFERRAL_BONUS_AMOUNT) || 0,
+        REFERRAL_DISCOUNT_PERCENT: Number(settingsForm.REFERRAL_DISCOUNT_PERCENT) || 0,
+        COMMISSION_RATE_DOCTOR: Number(settingsForm.COMMISSION_RATE_DOCTOR) || 0,
+        COMMISSION_RATE_PHARMACY: Number(settingsForm.COMMISSION_RATE_PHARMACY) || 0,
+        COMMISSION_RATE_DIAGNOSTICS: Number(settingsForm.COMMISSION_RATE_DIAGNOSTICS) || 0,
+        COMMISSION_RATE_LABORATORY: Number(settingsForm.COMMISSION_RATE_LABORATORY) || 0,
+      };
+      await adminApi.updateSettings(payload);
+      Alert.alert('Settings Saved', 'Hospital referral and commission settings updated.');
+    } catch (err: any) {
+      Alert.alert('Update Failed', err?.message || 'Unable to save system settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   // Modals States
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
@@ -192,7 +265,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
   const handleSaveBranch = async () => {
     if (!branchForm.name.trim() || !branchForm.shortName.trim()) {
-      Alert.alert('Required', 'Please enter branch name and short name.');
+      Alert.alert(t('common.required', 'Required'), t('admin.branchRequiredMsg', 'Please enter branch name and short name.'));
       return;
     }
     const branchData: Clinic = {
@@ -216,10 +289,10 @@ export const AdminDashboardScreen: React.FC = () => {
 
     if (editingBranch) {
       await updateAdminBranch(branchData);
-      Alert.alert('Updated', 'Branch information updated successfully.');
+      Alert.alert(t('common.updated', 'Updated'), t('admin.branchUpdatedMsg', 'Branch information updated successfully.'));
     } else {
       await addAdminBranch(branchData);
-      Alert.alert('Success', 'New hospital branch added.');
+      Alert.alert(t('common.success', 'Success'), t('admin.branchAddedMsg', 'New hospital branch added.'));
     }
     setIsBranchModalOpen(false);
   };
@@ -263,7 +336,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
   const handleSaveDoctor = async () => {
     if (!doctorForm.name.trim()) {
-      Alert.alert('Required', 'Please enter doctor name.');
+      Alert.alert(t('common.required', 'Required'), t('admin.doctorRequiredMsg', 'Please enter doctor name.'));
       return;
     }
     const cFee = parseInt(doctorForm.consultationFeeClinic, 10) || 400;
@@ -293,10 +366,10 @@ export const AdminDashboardScreen: React.FC = () => {
 
     if (editingDoctor) {
       await updateAdminDoctor(docData);
-      Alert.alert('Updated', 'Doctor roster profile updated.');
+      Alert.alert(t('common.updated', 'Updated'), t('admin.doctorUpdatedMsg', 'Doctor roster profile updated.'));
     } else {
       await addAdminDoctor(docData);
-      Alert.alert('Success', 'New Doctor registered to Hospital Roster.');
+      Alert.alert(t('common.success', 'Success'), t('admin.doctorAddedMsg', 'New Doctor registered to Hospital Roster.'));
     }
     setIsDoctorModalOpen(false);
   };
@@ -328,13 +401,13 @@ export const AdminDashboardScreen: React.FC = () => {
 
   const handleSaveStaff = async () => {
     if (!staffForm.name.trim() || !staffForm.email.trim()) {
-      Alert.alert('Required Fields', 'Please enter staff member full name and login email ID.');
+      Alert.alert(t('common.required', 'Required Fields'), t('admin.staffRequiredMsg', 'Please enter staff member full name and login email ID.'));
       return;
     }
 
     const cleanPhone = staffForm.phone.replace(/\D/g, '');
     if (!cleanPhone || cleanPhone.length !== 10 || !/^[6-9]/.test(cleanPhone)) {
-      Alert.alert('Invalid Mobile Number', 'Please enter a valid 10-digit Indian mobile number (starts with 6-9).');
+      Alert.alert(t('auth.invalidMobile', 'Invalid Mobile Number'), t('admin.invalidPhoneMsg', 'Please enter a valid 10-digit Indian mobile number (starts with 6-9).'));
       return;
     }
 
@@ -355,18 +428,18 @@ export const AdminDashboardScreen: React.FC = () => {
     try {
       if (editingStaff) {
         await updateDeskStaff(staffData);
-        Alert.alert('Staff Profile Updated', `Desk Staff member ${staffData.name} profile has been updated.`);
+        Alert.alert(t('admin.staffUpdatedTitle', 'Staff Profile Updated'), `Desk Staff member ${staffData.name} profile has been updated.`);
       } else {
         await addDeskStaff(staffData);
         Alert.alert(
-          'Staff Registered Successfully',
+          t('admin.staffRegisteredTitle', 'Staff Registered Successfully'),
           `New Reception Staff ${staffData.name} has been created.\n\nPortal login credentials have been dispatched to ${staffData.email}.`
         );
       }
       setIsStaffModalOpen(false);
     } catch (err: any) {
       Alert.alert(
-        'Staff Operation Failed',
+        t('admin.staffFailedTitle', 'Staff Operation Failed'),
         err?.response?.data?.message || err?.message || 'Failed to process staff member. Please check details and try again.'
       );
     } finally {
@@ -401,7 +474,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
   const handleSaveService = async () => {
     if (!serviceForm.name.trim()) {
-      Alert.alert('Required', 'Please enter test/service name.');
+      Alert.alert(t('common.required', 'Required'), t('admin.serviceRequiredMsg', 'Please enter test/service name.'));
       return;
     }
     const price = parseInt(serviceForm.price, 10) || 300;
@@ -417,10 +490,10 @@ export const AdminDashboardScreen: React.FC = () => {
 
     if (editingService) {
       await updateCareService(srvData);
-      Alert.alert('Updated', 'Service catalog item updated.');
+      Alert.alert(t('common.updated', 'Updated'), t('admin.serviceUpdated', 'Service catalog item updated.'));
     } else {
       await addCareService(srvData);
-      Alert.alert('Success', 'New Test / Service added to catalog.');
+      Alert.alert(t('common.success', 'Success'), t('admin.serviceAdded', 'New Test / Service added to catalog.'));
     }
     setIsServiceModalOpen(false);
   };
@@ -434,7 +507,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.kpiGrid}>
         <CompactCard style={styles.kpiCard} borderAccent="#7C3AED">
           <View style={styles.kpiHeader}>
-            <Text style={styles.kpiLabel}>TOTAL NETWORK REVENUE</Text>
+            <Text style={styles.kpiLabel}>{t('admin.totalNetworkRevenue', 'TOTAL NETWORK REVENUE')}</Text>
             <Icon name="receipt" size={14} color="#7C3AED" />
           </View>
           <Text style={[styles.kpiValue, { color: '#6D28D9' }]}>
@@ -448,35 +521,35 @@ export const AdminDashboardScreen: React.FC = () => {
 
         <CompactCard style={styles.kpiCard} borderAccent="#0F4C81">
           <View style={styles.kpiHeader}>
-            <Text style={styles.kpiLabel}>TOTAL CONSULTATIONS</Text>
+            <Text style={styles.kpiLabel}>{t('admin.totalConsultations', 'TOTAL CONSULTATIONS')}</Text>
             <Icon name="calendar" size={14} color="#0F4C81" />
           </View>
           <Text style={[styles.kpiValue, { color: '#0F4C81' }]}>
             {totalConsultations}
           </Text>
-          <Text style={styles.kpiSubText}>In-Clinic & Video OPDs</Text>
+          <Text style={styles.kpiSubText}>{t('admin.inClinicAndVideo', 'In-Clinic & Video OPDs')}</Text>
         </CompactCard>
 
         <CompactCard style={styles.kpiCard} borderAccent="#10B981">
           <View style={styles.kpiHeader}>
-            <Text style={styles.kpiLabel}>ACTIVE BRANCHES</Text>
+            <Text style={styles.kpiLabel}>{t('admin.activeBranchesCount', 'ACTIVE BRANCHES')}</Text>
             <Icon name="hospital" size={14} color="#10B981" />
           </View>
           <Text style={[styles.kpiValue, { color: '#047857' }]}>
             {activeBranchesCount}
           </Text>
-          <Text style={styles.kpiSubText}>Rajgarh, Sarangpur & Shujalpur</Text>
+          <Text style={styles.kpiSubText}>{t('admin.branchesListSub', 'Rajgarh, Sarangpur & Shujalpur')}</Text>
         </CompactCard>
 
         <CompactCard style={styles.kpiCard} borderAccent="#F59E0B">
           <View style={styles.kpiHeader}>
-            <Text style={styles.kpiLabel}>DOCTORS ROSTER</Text>
+            <Text style={styles.kpiLabel}>{t('admin.doctorsRoster', 'DOCTORS ROSTER')}</Text>
             <Icon name="stethoscope" size={14} color="#F59E0B" />
           </View>
           <Text style={[styles.kpiValue, { color: '#B45309' }]}>
             {activeDoctorsCount}
           </Text>
-          <Text style={styles.kpiSubText}>Board Certified Specialists</Text>
+          <Text style={styles.kpiSubText}>{t('admin.boardCertified', 'Board Certified Specialists')}</Text>
         </CompactCard>
       </View>
 
@@ -485,30 +558,30 @@ export const AdminDashboardScreen: React.FC = () => {
         <CompactCard style={styles.aptSummaryCard} borderAccent="#0284C7">
           <View style={styles.aptSummaryHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.aptSummaryTitle}>APPOINTMENTS OVERVIEW</Text>
-              <Text style={styles.aptSummarySub}>Total Bookings: {adminDashboardStats.totalBookedAppointments}</Text>
+              <Text style={styles.aptSummaryTitle}>{t('admin.appointmentsOverview', 'APPOINTMENTS OVERVIEW')}</Text>
+              <Text style={styles.aptSummarySub}>{t('admin.totalBookings', 'Total Bookings')}: {adminDashboardStats.totalBookedAppointments}</Text>
             </View>
             <View style={styles.aptTotalBadge}>
-              <Text style={styles.aptTotalBadgeText}>{adminDashboardStats.totalBookedAppointments} BOOKED</Text>
+              <Text style={styles.aptTotalBadgeText}>{adminDashboardStats.totalBookedAppointments} {t('booking.booked', 'BOOKED').toUpperCase()}</Text>
             </View>
           </View>
 
           <View style={styles.aptSummaryGrid}>
             <View style={styles.aptSummaryItem}>
               <Text style={[styles.aptSummaryNum, { color: '#047857' }]}>{adminDashboardStats.totalConfirmedAppointments}</Text>
-              <Text style={styles.aptSummaryLbl}>Confirmed</Text>
+              <Text style={styles.aptSummaryLbl}>{t('admin.confirmed', 'Confirmed')}</Text>
             </View>
             <View style={styles.aptSummaryItem}>
               <Text style={[styles.aptSummaryNum, { color: '#0284C7' }]}>{adminDashboardStats.totalCompletedAppointments}</Text>
-              <Text style={styles.aptSummaryLbl}>Completed</Text>
+              <Text style={styles.aptSummaryLbl}>{t('admin.completed', 'Completed')}</Text>
             </View>
             <View style={styles.aptSummaryItem}>
               <Text style={[styles.aptSummaryNum, { color: '#D97706' }]}>{adminDashboardStats.totalRescheduledAppointments}</Text>
-              <Text style={styles.aptSummaryLbl}>Rescheduled</Text>
+              <Text style={styles.aptSummaryLbl}>{t('admin.rescheduled', 'Rescheduled')}</Text>
             </View>
             <View style={styles.aptSummaryItem}>
               <Text style={[styles.aptSummaryNum, { color: '#DC2626' }]}>{adminDashboardStats.totalCancelledAppointments}</Text>
-              <Text style={styles.aptSummaryLbl}>Cancelled</Text>
+              <Text style={styles.aptSummaryLbl}>{t('admin.cancelled', 'Cancelled')}</Text>
             </View>
           </View>
         </CompactCard>
@@ -516,8 +589,8 @@ export const AdminDashboardScreen: React.FC = () => {
 
       {/* Quick Action Buttons */}
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Quick Admin Actions</Text>
-        <Text style={styles.sectionSub}>Instant registration and updates</Text>
+        <Text style={styles.sectionTitle}>{t('admin.quickAdminActions', 'Quick Admin Actions')}</Text>
+        <Text style={styles.sectionSub}>{t('admin.quickActionsSub', 'Instant registration and updates')}</Text>
       </View>
 
       <View style={styles.quickActionsRow}>
@@ -529,8 +602,8 @@ export const AdminDashboardScreen: React.FC = () => {
           <View style={[styles.quickActionIconWrap, { backgroundColor: '#EDE9FE' }]}>
             <Icon name="plus" size={14} color="#7C3AED" />
           </View>
-          <Text style={styles.quickActionBtnTitle}>Add Doctor</Text>
-          <Text style={styles.quickActionBtnSub}>Register Specialist</Text>
+          <Text style={styles.quickActionBtnTitle}>{t('admin.addDoctor', 'Add Doctor')}</Text>
+          <Text style={styles.quickActionBtnSub}>{t('admin.registerSpecialist', 'Register Specialist')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -541,8 +614,8 @@ export const AdminDashboardScreen: React.FC = () => {
           <View style={[styles.quickActionIconWrap, { backgroundColor: '#D1FAE5' }]}>
             <Icon name="hospital" size={14} color="#059669" />
           </View>
-          <Text style={styles.quickActionBtnTitle}>Add Branch</Text>
-          <Text style={styles.quickActionBtnSub}>New OPD Center</Text>
+          <Text style={styles.quickActionBtnTitle}>{t('admin.addBranch', 'Add Branch')}</Text>
+          <Text style={styles.quickActionBtnSub}>{t('admin.newOpdCenter', 'New OPD Center')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -553,17 +626,17 @@ export const AdminDashboardScreen: React.FC = () => {
           <View style={[styles.quickActionIconWrap, { backgroundColor: '#FEF3C7' }]}>
             <Icon name="prescription" size={14} color="#D97706" />
           </View>
-          <Text style={styles.quickActionBtnTitle}>Add Service</Text>
-          <Text style={styles.quickActionBtnSub}>Lab & Care Pack</Text>
+          <Text style={styles.quickActionBtnTitle}>{t('admin.addService', 'Add Service')}</Text>
+          <Text style={styles.quickActionBtnSub}>{t('admin.labCarePack', 'Lab & Care Pack')}</Text>
         </TouchableOpacity>
       </View>
 
       {/* Branch Performance Summary Cards */}
       <View style={[styles.sectionHeader, { marginTop: 14 }]}>
         <View style={styles.titleRowBetween}>
-          <Text style={styles.sectionTitle}>Branch Performance Summary</Text>
+          <Text style={styles.sectionTitle}>{t('admin.branchPerformance', 'Branch Performance Summary')}</Text>
           <TouchableOpacity onPress={() => setActiveAdminTab('admin_branches')}>
-            <Text style={styles.viewAllLink}>View All Branches →</Text>
+            <Text style={styles.viewAllLink}>{t('admin.viewAllBranches', 'View All Branches →')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -582,7 +655,7 @@ export const AdminDashboardScreen: React.FC = () => {
               <View style={{ flex: 1 }}>
                 <View style={styles.branchBadgeRow}>
                   <Text style={styles.branchNameText}>{branch.name}</Text>
-                  <Badge label="OPERATIONAL" variant="success" size="sm" />
+                  <Badge label={t('common.operational', 'OPERATIONAL')} variant="success" size="sm" />
                 </View>
                 <View style={styles.branchAddressRow}>
                   <Icon name="map-pin" size={11} color={colors.textMuted} />
@@ -597,7 +670,7 @@ export const AdminDashboardScreen: React.FC = () => {
               <View style={styles.branchStatCol}>
                 <View style={styles.statIconLabelRow}>
                   <Icon name="credit-card" size={11} color={colors.primary} />
-                  <Text style={styles.branchStatLabel}>Revenue</Text>
+                  <Text style={styles.branchStatLabel}>{t('admin.revenue', 'Revenue')}</Text>
                 </View>
                 <Text style={styles.branchStatValue}>₹{branchTotal.toLocaleString()}</Text>
               </View>
@@ -605,7 +678,7 @@ export const AdminDashboardScreen: React.FC = () => {
               <View style={styles.branchStatCol}>
                 <View style={styles.statIconLabelRow}>
                   <Icon name="calendar" size={11} color="#0F4C81" />
-                  <Text style={styles.branchStatLabel}>Appointments</Text>
+                  <Text style={styles.branchStatLabel}>{t('admin.appointments', 'Appointments')}</Text>
                 </View>
                 <Text style={[styles.branchStatValue, { color: '#0F4C81' }]}>{branchEmrCount}</Text>
               </View>
@@ -613,7 +686,7 @@ export const AdminDashboardScreen: React.FC = () => {
               <View style={styles.branchStatCol}>
                 <View style={styles.statIconLabelRow}>
                   <Icon name="clock" size={11} color="#D97706" />
-                  <Text style={styles.branchStatLabel}>Slot Interval</Text>
+                  <Text style={styles.branchStatLabel}>{t('admin.slotInterval', 'Slot Interval')}</Text>
                 </View>
                 <Text style={[styles.branchStatValue, { color: '#D97706' }]}>{branch.slotIntervalMinutes || 15}m</Text>
               </View>
@@ -638,13 +711,13 @@ export const AdminDashboardScreen: React.FC = () => {
     <View style={styles.tabContent}>
       <View style={styles.sectionHeaderRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>Hospital Branches & OPD Centers</Text>
+          <Text style={styles.sectionTitle}>{t('admin.hospitalBranchesTitle', 'Hospital Branches & OPD Centers')}</Text>
           <Text style={styles.sectionSub}>
-            Manage locations, timings & slot intervals
+            {t('admin.hospitalBranchesSub', 'Manage locations, timings & slot intervals')}
           </Text>
         </View>
         <Button
-          title="Add Branch"
+          title={t('admin.addBranch', 'Add Branch')}
           onPress={handleOpenAddBranch}
           variant="primary"
           size="sm"
@@ -656,7 +729,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.searchBarWrap}>
         <Icon name="search" size={14} color={colors.textMuted} />
         <TextInput
-          placeholder="Search branch by name, city or address..."
+          placeholder={t('admin.searchBranchPlaceholder', 'Search branch by name, city or address...')}
           value={branchSearch}
           onChangeText={setBranchSearch}
           style={styles.searchInput}
@@ -688,18 +761,18 @@ export const AdminDashboardScreen: React.FC = () => {
             </View>
             <View style={styles.metaItem}>
               <Icon name="clock" size={11} color={colors.secondaryDark} />
-              <Text style={styles.metaText}>{b.slotIntervalMinutes || 15} min slots</Text>
+              <Text style={styles.metaText}>{b.slotIntervalMinutes || 15} {t('common.min', 'min')}</Text>
             </View>
           </View>
 
           <View style={styles.branchHoursBox}>
-            <Text style={styles.hoursLabel}>OPD Schedule:</Text>
+            <Text style={styles.hoursLabel}>{t('admin.opdSchedule', 'OPD Schedule:')}</Text>
             <Text style={styles.hoursText}>{b.operatingHours}</Text>
           </View>
 
           <View style={styles.cardActionsRow}>
             <Button
-              title="Edit Details"
+              title={t('common.edit', 'Edit Details')}
               onPress={() => handleOpenEditBranch(b)}
               variant="outline"
               size="sm"
@@ -708,11 +781,11 @@ export const AdminDashboardScreen: React.FC = () => {
             />
             {adminBranches.length > 1 && (
               <Button
-                title="Remove"
+                title={t('admin.remove', 'Remove')}
                 onPress={() => {
-                  Alert.alert('Delete Branch', `Are you sure you want to remove ${b.name}?`, [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => deleteAdminBranch(b.id) },
+                  Alert.alert(t('admin.deleteBranchTitle', 'Delete Branch'), `Are you sure you want to remove ${b.name}?`, [
+                    { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+                    { text: t('common.delete', 'Delete'), style: 'destructive', onPress: () => deleteAdminBranch(b.id) },
                   ]);
                 }}
                 variant="danger-outline"
@@ -739,13 +812,13 @@ export const AdminDashboardScreen: React.FC = () => {
     <View style={styles.tabContent}>
       <View style={styles.sectionHeaderRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>Specialist Doctors Roster</Text>
+          <Text style={styles.sectionTitle}>{t('admin.specialistRosterTitle', 'Specialist Doctors Roster')}</Text>
           <Text style={styles.sectionSub}>
-            Manage doctors, consultation fees & OPD branch coverage
+            {t('admin.specialistRosterSub', 'Manage doctors, consultation fees & OPD branch coverage')}
           </Text>
         </View>
         <Button
-          title="Add Doctor"
+          title={t('admin.addDoctor', 'Add Doctor')}
           onPress={handleOpenAddDoctor}
           variant="primary"
           size="sm"
@@ -757,7 +830,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.searchBarWrap}>
         <Icon name="user" size={14} color={colors.textMuted} />
         <TextInput
-          placeholder="Search doctor by name or specialty..."
+          placeholder={t('admin.searchDoctorPlaceholder', 'Search doctor by name or specialty...')}
           value={doctorSearch}
           onChangeText={setDoctorSearch}
           style={styles.searchInput}
@@ -781,7 +854,7 @@ export const AdminDashboardScreen: React.FC = () => {
             <View style={styles.docInfoCol}>
               <View style={styles.docNameTitleRow}>
                 <Text style={styles.docNameText}>{doc.name}</Text>
-                {doc.isHeadSurgeon && <Badge label="Lead" variant="primary" size="sm" />}
+                {doc.isHeadSurgeon && <Badge label={t('common.lead', 'Lead')} variant="primary" size="sm" />}
               </View>
               <Text style={styles.docSpecText}>{doc.specialization}</Text>
               <Text style={styles.docQualText}>{doc.qualification}</Text>
@@ -792,22 +865,22 @@ export const AdminDashboardScreen: React.FC = () => {
           {/* Fee Chips */}
           <View style={styles.docFeesRow}>
             <View style={styles.feeBadgeBox}>
-              <Text style={styles.feeBadgeLbl}>Clinic OPD:</Text>
+              <Text style={styles.feeBadgeLbl}>{t('admin.inClinicOpd', 'Clinic OPD:')}</Text>
               <Text style={styles.feeBadgeVal}>₹{doc.consultationFeeClinic}</Text>
             </View>
             <View style={styles.feeBadgeBox}>
-              <Text style={styles.feeBadgeLbl}>Video OPD:</Text>
+              <Text style={styles.feeBadgeLbl}>{t('admin.videoConsult', 'Video OPD:')}</Text>
               <Text style={styles.feeBadgeVal}>₹{doc.consultationFeeOnline}</Text>
             </View>
             <View style={styles.feeBadgeBox}>
-              <Text style={styles.feeBadgeLbl}>Experience:</Text>
-              <Text style={styles.feeBadgeVal}>{doc.experienceYears} Years</Text>
+              <Text style={styles.feeBadgeLbl}>{t('admin.experience', 'Experience:')}</Text>
+              <Text style={styles.feeBadgeVal}>{doc.experienceYears} {t('common.years', 'Years')}</Text>
             </View>
           </View>
 
           {/* Assigned Branches */}
           <View style={styles.docBranchList}>
-            <Text style={styles.docBranchLbl}>Assigned Centers:</Text>
+            <Text style={styles.docBranchLbl}>{t('admin.assignedCenters', 'Assigned Centers:')}</Text>
             <View style={styles.docBranchChips}>
               {doc.clinicsCovered.map((cId) => (
                 <View key={cId} style={styles.docBranchChip}>
@@ -821,7 +894,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
           <View style={styles.cardActionsRow}>
             <Button
-              title="Edit Profile & Fees"
+              title={t('admin.editProfileFees', 'Edit Profile & Fees')}
               onPress={() => handleOpenEditDoctor(doc)}
               variant="outline"
               size="sm"
@@ -829,11 +902,11 @@ export const AdminDashboardScreen: React.FC = () => {
               style={{ flex: 1 }}
             />
             <Button
-              title="Remove"
+              title={t('admin.remove', 'Remove')}
               onPress={() => {
-                Alert.alert('Remove Doctor', `Delete ${doc.name} from hospital roster?`, [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete', style: 'destructive', onPress: () => deleteAdminDoctor(doc.id) },
+                Alert.alert(t('admin.removeDoctorTitle', 'Remove Doctor'), `Delete ${doc.name} from hospital roster?`, [
+                  { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+                  { text: t('common.delete', 'Delete'), style: 'destructive', onPress: () => deleteAdminDoctor(doc.id) },
                 ]);
               }}
               variant="danger-outline"
@@ -877,13 +950,13 @@ export const AdminDashboardScreen: React.FC = () => {
     <View style={styles.tabContent}>
       <View style={styles.sectionHeaderRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>Reception & Desk Employees</Text>
+          <Text style={styles.sectionTitle}>{t('admin.deskStaffTitle', 'Reception & Desk Employees')}</Text>
           <Text style={styles.sectionSub}>
-            Staff operator credentials, center allotments & permissions
+            {t('admin.deskStaffSub', 'Staff operator credentials, center allotments & permissions')}
           </Text>
         </View>
         <Button
-          title="Register Staff"
+          title={t('admin.registerStaff', 'Register Staff')}
           onPress={handleOpenAddStaff}
           variant="primary"
           size="sm"
@@ -895,7 +968,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.searchBarWrap}>
         <Icon name="search" size={14} color={colors.textMuted} />
         <TextInput
-          placeholder="Search staff by name, email, phone or branch..."
+          placeholder={t('admin.searchStaffPlaceholder', 'Search staff by name, email, phone or branch...')}
           value={staffSearch}
           onChangeText={setStaffSearch}
           style={styles.searchInput}
@@ -911,7 +984,7 @@ export const AdminDashboardScreen: React.FC = () => {
       {/* Staff Mobile Cards */}
       {filteredStaff.length === 0 ? (
         <CompactCard style={styles.emptyCard}>
-          <Text style={styles.emptyTableText}>No staff records found</Text>
+          <Text style={styles.emptyTableText}>{t('admin.noStaffFound', 'No staff records found')}</Text>
         </CompactCard>
       ) : (
         filteredStaff.map((staff) => {
@@ -948,17 +1021,17 @@ export const AdminDashboardScreen: React.FC = () => {
 
                   <TouchableOpacity
                     onPress={() => {
-                      Alert.alert('Remove Staff', `Delete ${staff.name} from reception staff?`, [
-                        { text: 'Cancel', style: 'cancel' },
+                      Alert.alert(t('admin.removeStaffTitle', 'Remove Staff'), `Delete ${staff.name} from reception staff?`, [
+                        { text: t('common.cancel', 'Cancel'), style: 'cancel' },
                         {
-                          text: 'Delete',
+                          text: t('common.delete', 'Delete'),
                           style: 'destructive',
                           onPress: async () => {
                             try {
                               await deleteDeskStaff(staff.id);
-                              Alert.alert('Staff Deleted', `${staff.name} has been removed from desk staff roster.`);
+                              Alert.alert(t('admin.staffDeletedTitle', 'Staff Deleted'), `${staff.name} has been removed from desk staff roster.`);
                             } catch (err: any) {
-                              Alert.alert('Delete Failed', err?.message || 'Failed to remove staff member.');
+                              Alert.alert(t('common.status', 'Delete Failed'), err?.message || 'Failed to remove staff member.');
                             }
                           },
                         },
@@ -975,21 +1048,21 @@ export const AdminDashboardScreen: React.FC = () => {
               {/* Details Box */}
               <View style={styles.staffInfoBox}>
                 <View style={styles.staffInfoRow}>
-                  <Text style={styles.staffInfoLabel}>EMAIL ADDRESS</Text>
+                  <Text style={styles.staffInfoLabel}>{t('admin.emailAddress', 'EMAIL ADDRESS')}</Text>
                   <Text style={styles.staffInfoValue} numberOfLines={1}>
                     {staff.email}
                   </Text>
                 </View>
 
                 <View style={styles.staffInfoRow}>
-                  <Text style={styles.staffInfoLabel}>LOGIN ID</Text>
+                  <Text style={styles.staffInfoLabel}>{t('admin.loginId', 'LOGIN ID')}</Text>
                   <Text style={[styles.staffInfoValue, { color: '#9A3412', fontWeight: '600' }]} numberOfLines={1}>
                     {staff.email}
                   </Text>
                 </View>
 
                 <View style={[styles.staffInfoRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-                  <Text style={styles.staffInfoLabel}>PHONE NUMBER</Text>
+                  <Text style={styles.staffInfoLabel}>{t('admin.phoneNumber', 'PHONE NUMBER')}</Text>
                   <Text style={[styles.staffInfoValue, { color: '#0F172A', fontWeight: '700' }]} numberOfLines={1}>
                     {staff.phone || '—'}
                   </Text>
@@ -1021,13 +1094,13 @@ export const AdminDashboardScreen: React.FC = () => {
     <View style={styles.tabContent}>
       <View style={styles.sectionHeaderRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.sectionTitle}>Lab & Care Services Catalog</Text>
+          <Text style={styles.sectionTitle}>{t('admin.servicesCatalogTitle', 'Lab Tests & Healthcare Services Catalog')}</Text>
           <Text style={styles.sectionSub}>
-            Pathology blood tests, pharmacy kits & OPD review packages
+            {t('admin.servicesCatalogSub', 'Manage diagnostics tests, packages & service pricing')}
           </Text>
         </View>
         <Button
-          title="Add Service"
+          title={t('admin.addServiceBtn', 'Add Service')}
           onPress={handleOpenAddService}
           variant="primary"
           size="sm"
@@ -1039,7 +1112,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.searchBarWrap}>
         <Icon name="search" size={14} color={colors.textMuted} />
         <TextInput
-          placeholder="Search test, package, medicine or diagnostic..."
+          placeholder={t('admin.searchServicePlaceholder', 'Search test, package, medicine or diagnostic...')}
           value={serviceSearch}
           onChangeText={setServiceSearch}
           style={styles.searchInput}
@@ -1093,7 +1166,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   <Badge label={srv.turnaroundTime} variant="neutral" size="sm" />
                 )}
                 {srv.homeCollectionAvailable && (
-                  <Badge label="Home Sample" variant="success" size="sm" />
+                  <Badge label={t('careServices.homeSample', 'Home Sample')} variant="success" size="sm" />
                 )}
               </View>
             </View>
@@ -1103,18 +1176,18 @@ export const AdminDashboardScreen: React.FC = () => {
 
           <View style={styles.cardActionsRow}>
             <Button
-              title="Edit Service"
+              title={t('admin.editService', 'Edit Service')}
               onPress={() => handleOpenEditService(srv)}
               variant="outline"
               size="sm"
               style={{ flex: 1 }}
             />
             <Button
-              title="Delete"
+              title={t('common.delete', 'Delete')}
               onPress={() => {
-                Alert.alert('Delete Service', `Remove ${srv.name} from catalog?`, [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete', style: 'destructive', onPress: () => deleteCareService(srv.id) },
+                Alert.alert(t('admin.deleteServiceTitle', 'Delete Service'), `Remove ${srv.name} from catalog?`, [
+                  { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+                  { text: t('common.delete', 'Delete'), style: 'destructive', onPress: () => deleteCareService(srv.id) },
                 ]);
               }}
               variant="danger-outline"
@@ -1157,29 +1230,32 @@ export const AdminDashboardScreen: React.FC = () => {
   const renderRevenue = () => (
     <View style={styles.tabContent}>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Hospital Revenue & Collections Audit</Text>
+        <Text style={styles.sectionTitle}>{t('admin.revenueAuditTitle', 'Hospital Revenue & Collections Audit')}</Text>
         <Text style={styles.sectionSub}>
-          Real-time payment settlements, online UPI and cash register ledger
+          {t('admin.revenueAuditSub', 'Real-time payment settlements, online UPI and cash register ledger')}
         </Text>
       </View>
+
+      {/* Pending QR Payments Verification */}
+      <PendingQrPaymentsPanel onPaymentUpdated={refreshAll} />
 
       {/* Audit Stats Banner - 3 API Boxes */}
       <CompactCard style={styles.revenueBannerCard} borderAccent="#7C3AED">
         <View style={styles.revBannerGrid}>
           <View style={styles.revBannerItem}>
-            <Text style={styles.revBannerLbl}>TOTAL GROSS REVENUE</Text>
+            <Text style={styles.revBannerLbl}>{t('admin.totalGrossRevenue', 'TOTAL GROSS REVENUE')}</Text>
             <Text style={styles.revBannerVal}>₹{displayGrossRevenue.toLocaleString()}</Text>
           </View>
           <View style={styles.revDivider} />
           <View style={styles.revBannerItem}>
-            <Text style={styles.revBannerLbl}>ONLINE COLLECTIONS</Text>
+            <Text style={styles.revBannerLbl}>{t('admin.onlineCollections', 'ONLINE COLLECTIONS')}</Text>
             <Text style={[styles.revBannerVal, { color: colors.secondaryDark }]}>
               ₹{displayOnlineRevenue.toLocaleString()}
             </Text>
           </View>
           <View style={styles.revDivider} />
           <View style={styles.revBannerItem}>
-            <Text style={styles.revBannerLbl}>OFFLINE CASH</Text>
+            <Text style={styles.revBannerLbl}>{t('admin.offlineCash', 'OFFLINE CASH')}</Text>
             <Text style={[styles.revBannerVal, { color: '#059669' }]}>
               ₹{displayCashRevenue.toLocaleString()}
             </Text>
@@ -1191,7 +1267,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.searchBarWrap}>
         <Icon name="search" size={14} color={colors.textMuted} />
         <TextInput
-          placeholder="Search transaction by patient, payment ID, doctor or phone..."
+          placeholder={t('admin.searchTransactionPlaceholder', 'Search transaction by patient, payment ID, doctor or phone...')}
           value={transactionSearch}
           onChangeText={setTransactionSearch}
           style={styles.searchInput}
@@ -1206,7 +1282,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
       {/* Transactions List */}
       <Text style={[styles.sectionTitle, { marginTop: 8, marginBottom: 6 }]}>
-        Audit Transaction Records ({filteredTransactions.length})
+        {t('admin.auditRecords', 'Audit Transaction Records')} ({filteredTransactions.length})
       </Text>
 
       {filteredTransactions.map((rec) => {
@@ -1231,7 +1307,7 @@ export const AdminDashboardScreen: React.FC = () => {
                 <Text style={styles.revAmountText}>₹{rec.amount}</Text>
                 {isPending ? (
                   <View style={styles.pendingYellowBadge}>
-                    <Text style={styles.pendingYellowBadgeText}>PENDING</Text>
+                    <Text style={styles.pendingYellowBadgeText}>{t('common.pending', 'Pending').toUpperCase()}</Text>
                   </View>
                 ) : (
                   <View style={styles.paidGreenBadge}>
@@ -1265,35 +1341,35 @@ export const AdminDashboardScreen: React.FC = () => {
     if (s === 'PENDING') {
       return (
         <View style={styles.emrStatusPillPending}>
-          <Text style={styles.emrStatusTextPending}>PENDING</Text>
+          <Text style={styles.emrStatusTextPending}>{t('common.pending', 'Pending').toUpperCase()}</Text>
         </View>
       );
     }
     if (s === 'CONFIRMED' || s === 'IN_PROGRESS') {
       return (
         <View style={styles.emrStatusPillConfirmed}>
-          <Text style={styles.emrStatusTextConfirmed}>CONFIRMED</Text>
+          <Text style={styles.emrStatusTextConfirmed}>{t('common.confirmed', 'Confirmed').toUpperCase()}</Text>
         </View>
       );
     }
     if (s === 'RESCHEDULED') {
       return (
         <View style={styles.emrStatusPillRescheduled}>
-          <Text style={styles.emrStatusTextRescheduled}>RESCHEDULED</Text>
+          <Text style={styles.emrStatusTextRescheduled}>{t('admin.rescheduled', 'Rescheduled').toUpperCase()}</Text>
         </View>
       );
     }
     if (s === 'COMPLETED') {
       return (
         <View style={styles.emrStatusPillCompleted}>
-          <Text style={styles.emrStatusTextCompleted}>COMPLETED</Text>
+          <Text style={styles.emrStatusTextCompleted}>{t('common.completed', 'Completed').toUpperCase()}</Text>
         </View>
       );
     }
     if (s === 'CANCELLED') {
       return (
         <View style={styles.emrStatusPillCancelled}>
-          <Text style={styles.emrStatusTextCancelled}>CANCELLED</Text>
+          <Text style={styles.emrStatusTextCancelled}>{t('common.cancelled', 'Cancelled').toUpperCase()}</Text>
         </View>
       );
     }
@@ -1319,9 +1395,9 @@ export const AdminDashboardScreen: React.FC = () => {
   const renderEmr = () => (
     <View style={styles.tabContent}>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Electronic Medical Records (EMR) Logs</Text>
+        <Text style={styles.sectionTitle}>{t('admin.emrAuditTitle', 'Electronic Medical Records (EMR) Audit')}</Text>
         <Text style={styles.sectionSub}>
-          Live electronic consultation records, token statuses and doctor chambers
+          {t('admin.emrAuditSub', 'Live electronic consultation records, token statuses and doctor chambers')}
         </Text>
       </View>
 
@@ -1329,7 +1405,7 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.searchBarWrap}>
         <Icon name="calendar" size={14} color={colors.textMuted} />
         <TextInput
-          placeholder="Search patient, token (e.g. RAJ-001), doctor or clinic..."
+          placeholder={t('admin.searchEmrPlaceholder', 'Search patient, token (e.g. RAJ-001), doctor or clinic...')}
           value={emrSearch}
           onChangeText={setEmrSearch}
           style={styles.searchInput}
@@ -1435,7 +1511,7 @@ export const AdminDashboardScreen: React.FC = () => {
                     isActive && styles.adminNavTabTextActive,
                   ]}
                 >
-                  {tab.label}
+                  {t(tab.key, tab.fallback)}
                 </Text>
               </TouchableOpacity>
             );
@@ -1461,9 +1537,93 @@ export const AdminDashboardScreen: React.FC = () => {
         {activeAdminTab === 'admin_branches' && renderBranches()}
         {activeAdminTab === 'admin_doctors' && renderDoctors()}
         {activeAdminTab === 'admin_staff' && renderDeskStaff()}
+        {activeAdminTab === 'admin_patients' && (
+          <View style={styles.tabContent}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>Registered Patients ({adminPatients.length})</Text>
+            </View>
+            <TextInput
+              value={patientSearch}
+              onChangeText={setPatientSearch}
+              placeholder="Search patient by name, phone, or UHID..."
+              placeholderTextColor="#64748B"
+              style={[styles.formInput, { marginBottom: 10 }]}
+            />
+            {loadingPatients ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
+            ) : (
+              adminPatients
+                .filter((p) => {
+                  const q = patientSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (p.name || '').toLowerCase().includes(q) ||
+                    (p.phone || '').includes(q) ||
+                    (p.patientId || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((p) => (
+                  <CompactCard key={p.id} style={{ marginBottom: 8 }}>
+                    <View style={styles.emrTopRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.emrPatientName}>{p.name || 'Patient'}</Text>
+                        <Text style={styles.emrPatientMeta}>
+                          UHID: {p.patientId || 'N/A'} • +91 {p.phone || 'N/A'}
+                          {p.age ? ` • ${p.age}y` : ''}
+                        </Text>
+                      </View>
+                      <Badge label={`Wallet ₹${p.walletBalance ?? 0}`} variant="success" size="sm" />
+                    </View>
+                  </CompactCard>
+                ))
+            )}
+          </View>
+        )}
         {activeAdminTab === 'admin_services' && renderServices()}
         {activeAdminTab === 'admin_revenue' && renderRevenue()}
         {activeAdminTab === 'admin_emr' && renderEmr()}
+        {activeAdminTab === 'admin_settings' && (
+          <View style={styles.tabContent}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>System & Commission Settings</Text>
+            </View>
+            {loadingSettings ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
+            ) : (
+              <CompactCard>
+                {(
+                  [
+                    ['REFERRAL_BONUS_AMOUNT', 'Referral Wallet Bonus (₹)'],
+                    ['REFERRAL_DISCOUNT_PERCENT', 'Referral Coupon Discount (%)'],
+                    ['COMMISSION_RATE_DOCTOR', 'Doctor Consultation Commission (%)'],
+                    ['COMMISSION_RATE_PHARMACY', 'Pharmacy Commission (%)'],
+                    ['COMMISSION_RATE_DIAGNOSTICS', 'Diagnostics Commission (%)'],
+                    ['COMMISSION_RATE_LABORATORY', 'Laboratory Commission (%)'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <View key={key} style={styles.formGroup}>
+                    <Text style={styles.inputLabel}>{label}</Text>
+                    <TextInput
+                      value={settingsForm[key]}
+                      onChangeText={(val) =>
+                        setSettingsForm((prev) => ({ ...prev, [key]: val.replace(/[^0-9.]/g, '') }))
+                      }
+                      keyboardType="numeric"
+                      style={styles.formInput}
+                    />
+                  </View>
+                ))}
+                <Button
+                  title={savingSettings ? 'Saving...' : 'Save Settings'}
+                  onPress={handleSaveSettings}
+                  disabled={savingSettings}
+                  size="md"
+                  style={{ marginTop: 8 }}
+                />
+              </CompactCard>
+            )}
+          </View>
+        )}
       </ScrollView>
 
       {/* ======================================================= */}
@@ -1496,7 +1656,7 @@ export const AdminDashboardScreen: React.FC = () => {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Branch Full Name *</Text>
+                <Text style={styles.inputLabel}>{t('admin.branchFullName', 'Branch Full Name *')}</Text>
                 <TextInput
                   value={branchForm.name}
                   onChangeText={(t) => setBranchForm({ ...branchForm, name: t })}
@@ -1508,7 +1668,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
               <View style={styles.splitRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Short Name *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.shortName', 'Short Name *')}</Text>
                   <TextInput
                     value={branchForm.shortName}
                     onChangeText={(t) => setBranchForm({ ...branchForm, shortName: t })}
@@ -1518,7 +1678,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Token Prefix *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.tokenPrefix', 'Token Prefix *')}</Text>
                   <TextInput
                     value={branchForm.tokenPrefix}
                     onChangeText={(t) => setBranchForm({ ...branchForm, tokenPrefix: t })}
@@ -1531,7 +1691,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Complete Address *</Text>
+                <Text style={styles.inputLabel}>{t('admin.completeAddress', 'Complete Address *')}</Text>
                 <TextInput
                   value={branchForm.address}
                   onChangeText={(t) => setBranchForm({ ...branchForm, address: t })}
@@ -1543,7 +1703,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
               <View style={styles.splitRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Phone / Helpline</Text>
+                  <Text style={styles.inputLabel}>{t('admin.phoneHelpline', 'Phone / Helpline')}</Text>
                   <TextInput
                     value={branchForm.phone}
                     onChangeText={(t) => setBranchForm({ ...branchForm, phone: t })}
@@ -1554,7 +1714,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Slot Interval (Mins)</Text>
+                  <Text style={styles.inputLabel}>{t('admin.slotIntervalMins', 'Slot Interval (Mins)')}</Text>
                   <TextInput
                     value={branchForm.slotIntervalMinutes}
                     onChangeText={(t) =>
@@ -1569,7 +1729,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Operating Timings</Text>
+                <Text style={styles.inputLabel}>{t('admin.operatingTimings', 'Operating Timings')}</Text>
                 <TextInput
                   value={branchForm.operatingHours}
                   onChangeText={(t) => setBranchForm({ ...branchForm, operatingHours: t })}
@@ -1580,7 +1740,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <Button
-                title={editingBranch ? 'Save Branch Changes' : 'Create Branch'}
+                title={editingBranch ? t('admin.saveBranchChanges', 'Save Branch Changes') : t('admin.createBranch', 'Create Branch')}
                 onPress={handleSaveBranch}
                 variant="primary"
                 size="md"
@@ -1607,7 +1767,7 @@ export const AdminDashboardScreen: React.FC = () => {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {editingDoctor ? 'Edit Doctor Profile' : 'Register Doctor in Roster'}
+                {editingDoctor ? t('admin.editDoctorProfile', 'Edit Doctor Profile') : t('admin.registerDoctorRoster', 'Register Doctor in Roster')}
               </Text>
               <TouchableOpacity onPress={() => setIsDoctorModalOpen(false)}>
                 <Icon name="close" size={16} color={colors.white} />
@@ -1621,7 +1781,7 @@ export const AdminDashboardScreen: React.FC = () => {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Doctor Full Name *</Text>
+                <Text style={styles.inputLabel}>{t('admin.doctorFullName', 'Doctor Full Name *')}</Text>
                 <TextInput
                   value={doctorForm.name}
                   onChangeText={(t) => setDoctorForm({ ...doctorForm, name: t })}
@@ -1633,7 +1793,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
               <View style={styles.splitRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Specialization *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.specialization', 'Specialization *')}</Text>
                   <TextInput
                     value={doctorForm.specialization}
                     onChangeText={(t) => setDoctorForm({ ...doctorForm, specialization: t })}
@@ -1643,7 +1803,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Reg Number *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.regNumber', 'Reg Number *')}</Text>
                   <TextInput
                     value={doctorForm.regNumber}
                     onChangeText={(t) => setDoctorForm({ ...doctorForm, regNumber: t })}
@@ -1655,7 +1815,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Qualifications</Text>
+                <Text style={styles.inputLabel}>{t('admin.qualifications', 'Qualifications')}</Text>
                 <TextInput
                   value={doctorForm.qualification}
                   onChangeText={(t) => setDoctorForm({ ...doctorForm, qualification: t })}
@@ -1667,7 +1827,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
               <View style={styles.splitRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>In-Clinic Fee (₹) *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.inClinicFee', 'In-Clinic Fee (₹) *')}</Text>
                   <TextInput
                     value={doctorForm.consultationFeeClinic}
                     onChangeText={(t) =>
@@ -1680,7 +1840,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Video Consult Fee (₹) *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.videoConsultFee', 'Video Consult Fee (₹) *')}</Text>
                   <TextInput
                     value={doctorForm.consultationFeeOnline}
                     onChangeText={(t) =>
@@ -1695,7 +1855,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Experience (Years)</Text>
+                <Text style={styles.inputLabel}>{t('admin.experienceYears', 'Experience (Years)')}</Text>
                 <TextInput
                   value={doctorForm.experienceYears}
                   onChangeText={(t) => setDoctorForm({ ...doctorForm, experienceYears: t })}
@@ -1707,7 +1867,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <Button
-                title={editingDoctor ? 'Save Doctor Profile' : 'Add Doctor to Roster'}
+                title={editingDoctor ? t('admin.editDoctorProfile', 'Save Doctor Profile') : t('admin.addNewDoctor', 'Add Doctor to Roster')}
                 onPress={handleSaveDoctor}
                 variant="primary"
                 size="md"
@@ -1734,7 +1894,7 @@ export const AdminDashboardScreen: React.FC = () => {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {editingStaff ? 'Edit Desk Staff' : 'Register Desk Operator'}
+                {editingStaff ? t('admin.editStaffMember', 'Edit Desk Staff') : t('admin.registerNewStaff', 'Register Desk Operator')}
               </Text>
               <TouchableOpacity onPress={() => setIsStaffModalOpen(false)}>
                 <Icon name="close" size={16} color={colors.white} />
@@ -1748,7 +1908,7 @@ export const AdminDashboardScreen: React.FC = () => {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Staff Full Name *</Text>
+                <Text style={styles.inputLabel}>{t('admin.staffFullName', 'Staff Full Name *')}</Text>
                 <TextInput
                   value={staffForm.name}
                   onChangeText={(t) => setStaffForm({ ...staffForm, name: t })}
@@ -1759,7 +1919,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Login Email Address *</Text>
+                <Text style={styles.inputLabel}>{t('admin.loginEmailAddress', 'Login Email Address *')}</Text>
                 <TextInput
                   value={staffForm.email}
                   onChangeText={(t) => setStaffForm({ ...staffForm, email: t })}
@@ -1773,7 +1933,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
               <View style={styles.splitRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Phone Number *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.phoneNumber', 'Phone Number *')}</Text>
                   <TextInput
                     value={staffForm.phone}
                     onChangeText={(t) => setStaffForm({ ...staffForm, phone: t })}
@@ -1784,7 +1944,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Role Title</Text>
+                  <Text style={styles.inputLabel}>{t('admin.roleTitle', 'Role Title')}</Text>
                   <TextInput
                     value={staffForm.roleTitle}
                     onChangeText={(t) => setStaffForm({ ...staffForm, roleTitle: t })}
@@ -1796,7 +1956,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Assigned Hospital Center:</Text>
+                <Text style={styles.inputLabel}>{t('admin.assignedHospitalCenter', 'Assigned Hospital Center:')}</Text>
                 <View style={styles.radioChipRow}>
                   {adminBranches.map((b) => (
                     <TouchableOpacity
@@ -1821,7 +1981,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <Button
-                title={editingStaff ? 'Update Staff Member' : 'Register Operator'}
+                title={editingStaff ? t('admin.editStaffMember', 'Update Staff Member') : t('admin.registerStaff', 'Register Operator')}
                 onPress={handleSaveStaff}
                 variant="primary"
                 size="md"
@@ -1850,7 +2010,7 @@ export const AdminDashboardScreen: React.FC = () => {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {editingService ? 'Edit Service' : 'Add Test / Care Service'}
+                {editingService ? t('admin.editServiceModal', 'Edit Service') : t('admin.addServiceModal', 'Add Test / Care Service')}
               </Text>
               <TouchableOpacity onPress={() => setIsServiceModalOpen(false)}>
                 <Icon name="close" size={16} color={colors.white} />
@@ -1864,7 +2024,7 @@ export const AdminDashboardScreen: React.FC = () => {
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Service / Test Name *</Text>
+                <Text style={styles.inputLabel}>{t('admin.serviceTestName', 'Service / Test Name *')}</Text>
                 <TextInput
                   value={serviceForm.name}
                   onChangeText={(t) => setServiceForm({ ...serviceForm, name: t })}
@@ -1876,7 +2036,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
               <View style={styles.splitRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Price (₹) *</Text>
+                  <Text style={styles.inputLabel}>{t('admin.price', 'Price (₹) *')}</Text>
                   <TextInput
                     value={serviceForm.price}
                     onChangeText={(t) => setServiceForm({ ...serviceForm, price: t })}
@@ -1887,7 +2047,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Turnaround Time</Text>
+                  <Text style={styles.inputLabel}>{t('admin.turnaroundTime', 'Turnaround Time')}</Text>
                   <TextInput
                     value={serviceForm.turnaroundTime}
                     onChangeText={(t) =>
@@ -1901,9 +2061,9 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Category:</Text>
+                <Text style={styles.inputLabel}>{t('admin.category', 'Category:')}</Text>
                 <View style={styles.radioChipRow}>
-                  {(['DIAGNOSTICS', 'PHARMACY', 'LABORATORY', 'CLINICAL'] as const).map(
+                  {(['DIAGNOSTICS', 'PHARMACY', 'LABORATORY'] as const).map(
                     (cat) => (
                       <TouchableOpacity
                         key={cat}
@@ -1928,7 +2088,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.inputLabel}>Description</Text>
+                <Text style={styles.inputLabel}>{t('admin.description', 'Description')}</Text>
                 <TextInput
                   value={serviceForm.description}
                   onChangeText={(t) =>
@@ -1943,7 +2103,7 @@ export const AdminDashboardScreen: React.FC = () => {
               </View>
 
               <Button
-                title={editingService ? 'Save Service Changes' : 'Add to Catalog'}
+                title={editingService ? t('admin.editService', 'Save Service Changes') : t('admin.addNewService', 'Add to Catalog')}
                 onPress={handleSaveService}
                 variant="primary"
                 size="md"

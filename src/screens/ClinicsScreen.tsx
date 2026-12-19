@@ -18,8 +18,10 @@ import { Icon } from '../components/common/Icon';
 import { Badge } from '../components/common/Badge';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
+import { useTranslation } from '../i18n';
 
 export const ClinicsScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeRole,
     queueStatuses,
@@ -37,10 +39,10 @@ export const ClinicsScreen: React.FC = () => {
   const availableDoctors = doctors;
 
   const handleCall = (phone: string, branchName: string) => {
-    Alert.alert(`Call ${branchName}`, `Dial ${phone}?`, [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(`${t('common.call', 'Call')} ${branchName}`, `${t('common.call', 'Dial')} ${phone}?`, [
+      { text: t('common.cancel', 'Cancel'), style: 'cancel' },
       {
-        text: 'Call Now',
+        text: t('common.callNow', 'Call Now'),
         onPress: () =>
           Linking.openURL(`tel:${phone.replace(/\s+/g, '')}`).catch(() => {}),
       },
@@ -53,7 +55,7 @@ export const ClinicsScreen: React.FC = () => {
       query
     )}`;
     Linking.openURL(url).catch(() => {
-      Alert.alert('Directions', clinic.address);
+      Alert.alert(t('common.directions', 'Directions'), clinic.address);
     });
   };
 
@@ -78,30 +80,30 @@ export const ClinicsScreen: React.FC = () => {
           activeOpacity={0.75}
         >
           <Icon name="arrow-left" size={14} color={colors.primary} />
-          <Text style={styles.backBtnText}>Back to Home</Text>
+          <Text style={styles.backBtnText}>{t('common.backToHome', 'Back to Home')}</Text>
         </TouchableOpacity>
       )}
 
       <View style={styles.headerBar}>
         <View>
-          <Text style={styles.headerTitle}>Hospital Clinic Network</Text>
+          <Text style={styles.headerTitle}>{t('clinics.title', 'Hospital Clinic Network')}</Text>
           <Text style={styles.headerSub}>
-            {availableClinics.length} equipped OPD centers in Rajgarh District, MP
+            {availableClinics.length} {t('clinics.subtitle', 'equipped OPD centers in Rajgarh District, MP')}
           </Text>
         </View>
-        <Badge label={`${availableClinics.length} Centers`} variant="primary" size="sm" />
+        <Badge label={`${availableClinics.length} ${t('clinics.centers', 'Centers')}`} variant="primary" size="sm" />
       </View>
 
       {(isLoading || isSyncing) && availableClinics.length === 0 ? (
         <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48 }}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={{ marginTop: 14, fontSize: 13, fontWeight: '700', color: colors.text }}>Loading Hospital Branches...</Text>
-          <Text style={{ marginTop: 4, fontSize: 11, color: colors.textMuted }}>Fetching OPD centers & clinic details from server</Text>
+          <Text style={{ marginTop: 14, fontSize: 13, fontWeight: '700', color: colors.text }}>{t('clinics.loading', 'Loading Hospital Branches...')}</Text>
+          <Text style={{ marginTop: 4, fontSize: 11, color: colors.textMuted }}>{t('clinics.fetching', 'Fetching OPD centers & clinic details from server')}</Text>
         </View>
       ) : availableClinics.length === 0 ? (
         <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48 }}>
           <Icon name="hospital" size={36} color={colors.textLight} />
-          <Text style={{ marginTop: 14, fontSize: 13, fontWeight: '700', color: colors.text }}>No Branch Clinics Found</Text>
+          <Text style={{ marginTop: 14, fontSize: 13, fontWeight: '700', color: colors.text }}>{t('clinics.noClinics', 'No Branch Clinics Found')}</Text>
         </View>
       ) : (
         availableClinics.map((clinic) => {
@@ -139,7 +141,7 @@ export const ClinicsScreen: React.FC = () => {
               <View style={styles.metaRow}>
                 <Icon name="phone" size={13} color={colors.textSecondary} />
                 <Text style={styles.metaText}>
-                  Phone: {clinic.phone} • Helpline: {clinic.emergencyHelpline}
+                  {t('common.phone', 'Phone')}: {clinic.phone} • {t('common.helpline', 'Helpline')}: {clinic.emergencyHelpline}
                 </Text>
               </View>
             </View>
@@ -147,30 +149,30 @@ export const ClinicsScreen: React.FC = () => {
             {/* Branch OPD Info Box */}
             <View style={styles.queueBox}>
               <View style={styles.queueItem}>
-                <Text style={styles.queueLabel}>OPD CHAMBER</Text>
+                <Text style={styles.queueLabel}>{t('clinics.opdChamber', 'OPD CHAMBER')}</Text>
                 <Text style={[styles.queueValue, { color: '#16A34A', fontSize: 13 }]}>
-                  OPEN TODAY
+                  {t('clinics.openToday', 'OPEN TODAY')}
                 </Text>
               </View>
               <View style={styles.queueSep} />
               <View style={styles.queueItem}>
-                <Text style={styles.queueLabel}>DAILY SLOTS</Text>
+                <Text style={styles.queueLabel}>{t('clinics.dailySlots', 'DAILY SLOTS')}</Text>
                 <Text style={styles.queueValueSub}>
-                  {queue?.totalIssuedToday ? `${queue.totalIssuedToday}+ Bookings` : 'Available'}
+                  {queue?.totalIssuedToday ? `${queue.totalIssuedToday}+ ${t('clinics.bookings', 'Bookings')}` : t('clinics.available', 'Available')}
                 </Text>
               </View>
               <View style={styles.queueSep} />
               <View style={styles.queueItem}>
-                <Text style={styles.queueLabel}>AVG CONSULT</Text>
+                <Text style={styles.queueLabel}>{t('clinics.avgConsult', 'AVG CONSULT')}</Text>
                 <Text style={styles.queueValueSub}>
-                  ~{queue?.estimatedWaitMinutesPerPatient || 8} min
+                  ~{queue?.estimatedWaitMinutesPerPatient || 8} {t('clinics.min', 'min')}
                 </Text>
               </View>
             </View>
 
             {/* Doctors on Panel */}
             <View style={styles.docsSection}>
-              <Text style={styles.docsHeading}>Specialists on Duty:</Text>
+              <Text style={styles.docsHeading}>{t('clinics.specialistsOnDuty', 'Specialists on Duty:')}</Text>
               <View style={styles.docTagsRow}>
                 {coveringDoctors.map((doc) => (
                   <View key={doc.id} style={styles.docTag}>
@@ -185,7 +187,7 @@ export const ClinicsScreen: React.FC = () => {
             {/* Branch Actions */}
             <View style={styles.actionsRow}>
               <Button
-                title="Call"
+                title={t('home.callClinic', 'Call')}
                 onPress={() => handleCall(clinic.phone, clinic.name)}
                 variant="outline"
                 size="sm"
@@ -193,7 +195,7 @@ export const ClinicsScreen: React.FC = () => {
                 style={{ flex: 1 }}
               />
               <Button
-                title="Directions"
+                title={t('clinics.viewMap', 'Directions')}
                 onPress={() => handleDirections(clinic)}
                 variant="outline"
                 size="sm"
@@ -202,7 +204,7 @@ export const ClinicsScreen: React.FC = () => {
               />
               {activeRole === 'PATIENT' && (
                 <Button
-                  title="Book Token"
+                  title={t('clinics.bookToken', 'Book Token')}
                   onPress={() =>
                     openBookingModal({
                       clinicId: clinic.id,

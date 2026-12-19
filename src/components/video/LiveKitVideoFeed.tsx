@@ -16,6 +16,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Icon } from '../common/Icon';
 import { DoctorAvatar } from '../common/DoctorAvatar';
+import { useTranslation } from '../../i18n';
 
 interface LiveKitRoomContentProps {
   otherPartyName: string;
@@ -38,6 +39,7 @@ const RoomContent: React.FC<LiveKitRoomContentProps> = ({
   onOtherPartyDisconnected,
   isDoctorRole,
 }) => {
+  const { t } = useTranslation();
   const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]);
   const connectionState = useConnectionState();
   const { localParticipant } = useLocalParticipant();
@@ -193,7 +195,7 @@ const RoomContent: React.FC<LiveKitRoomContentProps> = ({
             )}
             <View style={styles.audioActivePulse}>
               <View style={styles.liveIndicatorDot} />
-              <Text style={styles.audioActiveText}>Audio Connected</Text>
+              <Text style={styles.audioActiveText}>{t('video.audioConnected', 'Audio Connected')}</Text>
             </View>
           </View>
           <Text style={styles.waitingTitle}>{otherPartyName}</Text>
@@ -204,7 +206,7 @@ const RoomContent: React.FC<LiveKitRoomContentProps> = ({
           </Text>
           <View style={styles.roomBadge}>
             <Icon name="mic" size={12} color={colors.secondary} />
-            <Text style={styles.roomBadgeText}>LiveKit HD Audio Stream</Text>
+            <Text style={styles.roomBadgeText}>{t('video.hdAudioStream', 'LiveKit HD Audio Stream')}</Text>
           </View>
         </View>
       ) : hasRemoteLeft ? (
@@ -219,7 +221,7 @@ const RoomContent: React.FC<LiveKitRoomContentProps> = ({
             {otherPartyName} has ended this video consultation.
           </Text>
           <View style={styles.disconnectedBadge}>
-            <Text style={styles.disconnectedBadgeText}>Call Concluded</Text>
+            <Text style={styles.disconnectedBadgeText}>{t('video.callConcluded', 'Call Concluded')}</Text>
           </View>
         </View>
       ) : connectionState === ConnectionState.Connected ? (
@@ -227,20 +229,20 @@ const RoomContent: React.FC<LiveKitRoomContentProps> = ({
           <View style={styles.waitingPulseCircle}>
             <ActivityIndicator size="large" color={colors.accent} />
           </View>
-          <Text style={styles.waitingTitle}>Room Connected</Text>
+          <Text style={styles.waitingTitle}>{t('video.roomConnected', 'Room Connected')}</Text>
           <Text style={styles.waitingSubtitle}>
             Waiting for {otherPartyName} to join this consultation...
           </Text>
           <View style={styles.roomBadge}>
             <Icon name="shield" size={12} color={colors.secondary} />
-            <Text style={styles.roomBadgeText}>LiveKit WebRTC Secured</Text>
+            <Text style={styles.roomBadgeText}>{t('video.webrtcSecured', 'LiveKit WebRTC Secured')}</Text>
           </View>
         </View>
       ) : connectionState === ConnectionState.Connecting ? (
         <View style={styles.waitingContainer}>
           <ActivityIndicator size="large" color={colors.accent} />
-          <Text style={styles.waitingTitle}>Connecting to LiveKit SFU...</Text>
-          <Text style={styles.waitingSubtitle}>Negotiating WebRTC peer tracks</Text>
+          <Text style={styles.waitingTitle}>{t('video.connectingSfu', 'Connecting to LiveKit SFU...')}</Text>
+          <Text style={styles.waitingSubtitle}>{t('video.negotiatingTracks', 'Negotiating WebRTC peer tracks')}</Text>
         </View>
       ) : (
         renderFallbackAvatar()
@@ -265,7 +267,7 @@ const RoomContent: React.FC<LiveKitRoomContentProps> = ({
         ) : (
           <View style={styles.pipOffBox}>
             <Icon name="video-off" size={14} color={colors.white} />
-            <Text style={styles.pipOffText}>Cam Off</Text>
+            <Text style={styles.pipOffText}>{t('video.camOff', 'Cam Off')}</Text>
           </View>
         )}
       </View>
@@ -298,6 +300,8 @@ export const LiveKitVideoFeed: React.FC<LiveKitVideoFeedProps> = ({
   onOtherPartyDisconnected,
   isDoctorRole,
 }) => {
+  const { t } = useTranslation();
+
   if (!serverUrl || !token) {
     return (
       <View style={styles.feedRoot}>
@@ -306,7 +310,7 @@ export const LiveKitVideoFeed: React.FC<LiveKitVideoFeedProps> = ({
           {isVideoOff ? (
             <View style={styles.pipOffBox}>
               <Icon name="video-off" size={14} color={colors.white} />
-              <Text style={styles.pipOffText}>Cam Off</Text>
+              <Text style={styles.pipOffText}>{t('video.camOff', 'Cam Off')}</Text>
             </View>
           ) : (
             <View style={styles.pipOffBox}>

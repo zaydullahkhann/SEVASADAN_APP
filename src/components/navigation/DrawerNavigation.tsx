@@ -20,6 +20,7 @@ import { colors } from '../../theme/colors';
 import { Icon, IconName } from '../common/Icon';
 import { HospitalLogo } from '../common/HospitalLogo';
 import { useApp, AppTabType, AdminTabType } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const DRAWER_WIDTH = Math.min(SCREEN_WIDTH * 0.84, 340);
@@ -36,7 +37,10 @@ export const DrawerNavigation: React.FC = () => {
     authUser,
     logout,
     openBookingModal,
+    openAboutDoctorModal,
   } = useApp();
+
+  const { t, language, setLanguage, isHindi } = useTranslation();
 
   const insets = useSafeAreaInsets();
   const topInset = Math.max(
@@ -111,7 +115,7 @@ export const DrawerNavigation: React.FC = () => {
   const handleEmergencyCall = () => {
     closeDrawer();
     Linking.openURL('tel:18007382723').catch(() => {
-      Alert.alert('Emergency Helpline', 'Call toll-free: 1800-7382-723');
+      Alert.alert(t('common.emergencyHelpline', 'Emergency Helpline'), t('drawer.emergencyCall', 'Call toll-free: 1800-7382-723'));
     });
   };
 
@@ -126,47 +130,59 @@ export const DrawerNavigation: React.FC = () => {
   }[] = [
     {
       id: 'admin_overview',
-      label: 'Overview',
-      sublabel: 'Financials, KPIs & branch metrics',
+      label: t('nav.overview', 'Overview'),
+      sublabel: t('drawer.overviewSub', 'Financials, KPIs & branch metrics'),
       icon: 'activity',
     },
     {
       id: 'admin_branches',
-      label: 'Branches & OPD',
-      sublabel: 'Hospital centers, timings & slot intervals',
+      label: t('nav.branches', 'Branches & OPD'),
+      sublabel: t('drawer.branchesSub', 'Hospital centers, timings & slot intervals'),
       icon: 'hospital',
     },
     {
       id: 'admin_doctors',
-      label: 'Doctors Roster',
-      sublabel: 'Specialists credentials, OPD schedule & fees',
+      label: t('nav.doctorsRoster', 'Doctors Roster'),
+      sublabel: t('drawer.doctorsSub', 'Specialists credentials, OPD schedule & fees'),
       icon: 'stethoscope',
     },
     {
       id: 'admin_staff',
-      label: 'Desk Staff',
-      sublabel: 'Receptionists & branch employee records',
+      label: t('nav.deskStaff', 'Desk Staff'),
+      sublabel: t('drawer.staffSub', 'Receptionists & branch employee records'),
       icon: 'token',
     },
     {
       id: 'admin_services',
-      label: 'Lab & Care Services',
-      sublabel: 'Diagnostics tests, packages & pharmacy kits',
+      label: t('nav.labServices', 'Lab & Care Services'),
+      sublabel: t('drawer.servicesSub', 'Diagnostics tests, packages & pharmacy kits'),
       icon: 'prescription',
       badge: 'CATALOG',
       badgeColor: '#10B981',
     },
     {
       id: 'admin_revenue',
-      label: 'Revenue Audit',
-      sublabel: 'Online vs Cash reconciliation ledger',
+      label: t('nav.revenueAudit', 'Revenue Audit'),
+      sublabel: t('drawer.revenueSub', 'Online vs Cash reconciliation ledger'),
       icon: 'receipt',
     },
     {
       id: 'admin_emr',
-      label: 'EMR Logs',
-      sublabel: 'Searchable electronic token records',
+      label: t('nav.emrLogs', 'EMR Logs'),
+      sublabel: t('drawer.emrSub', 'Searchable electronic token records'),
       icon: 'calendar',
+    },
+    {
+      id: 'admin_patients',
+      label: t('admin.patients', 'Patients Directory'),
+      sublabel: 'Registered patients, UHIDs & wallet balances',
+      icon: 'users',
+    },
+    {
+      id: 'admin_settings',
+      label: t('admin.settings', 'System Settings'),
+      sublabel: 'Referral rewards & commission rates',
+      icon: 'shield',
     },
   ];
 
@@ -184,15 +200,15 @@ export const DrawerNavigation: React.FC = () => {
   }[] = [
     {
       id: 'home',
-      label: 'Home & Featured OPD',
-      sublabel: 'Dr. Ankur Deshwali & Services',
+      label: t('nav.home', 'Home & Featured OPD'),
+      sublabel: t('drawer.homeSub', 'Dr. Ankur Deshwali & Services'),
       icon: 'home',
       tab: 'home',
     },
     {
       id: 'book',
-      label: 'Book OPD Token / Video Consult',
-      sublabel: 'Instant chamber token & telemedicine',
+      label: t('drawer.bookOpd', 'Book OPD Token / Video Consult'),
+      sublabel: t('drawer.bookOpdSub', 'Instant chamber token & telemedicine'),
       icon: 'calendar',
       action: () => {
         closeDrawer();
@@ -202,22 +218,22 @@ export const DrawerNavigation: React.FC = () => {
     },
     {
       id: 'doctors',
-      label: 'Specialists & Doctors Roster',
-      sublabel: 'Pediatric, General, Ortho & Gynae',
+      label: t('drawer.specialists', 'Specialists & Doctors Roster'),
+      sublabel: t('drawer.specialistsSub', 'Pediatric, General, Ortho & Gynae'),
       icon: 'stethoscope',
       tab: 'doctors',
     },
     {
       id: 'clinics',
-      label: 'Hospital Network Branches',
-      sublabel: 'Rajgarh, Sarangpur & Shujalpur',
+      label: t('drawer.hospitalBranches', 'Hospital Network Branches'),
+      sublabel: t('drawer.hospitalBranchesSub', 'Rajgarh, Sarangpur & Shujalpur'),
       icon: 'hospital',
       tab: 'clinics',
     },
     {
       id: 'lab',
-      label: 'High-Tech Pathology Lab',
-      sublabel: 'Blood tests & Doorstep WhatsApp reports',
+      label: t('drawer.pathologyLab', 'High-Tech Pathology Lab'),
+      sublabel: t('drawer.pathologyLabSub', 'Blood tests & Doorstep WhatsApp reports'),
       icon: 'activity',
       tab: 'lab',
       badge: 'NEW',
@@ -225,24 +241,37 @@ export const DrawerNavigation: React.FC = () => {
     },
     {
       id: 'pharmacy',
-      label: 'Pharmacy & Medicine Store',
-      sublabel: 'Genuine medicines & prescription refills',
+      label: t('drawer.pharmacyStore', 'Pharmacy & Medicine Store'),
+      sublabel: t('drawer.pharmacyStoreSub', 'Genuine medicines & prescription refills'),
       icon: 'prescription',
       tab: 'pharmacy',
     },
     {
       id: 'appointments',
-      label: 'My Token Passes & Visits',
-      sublabel: 'Live queue tracker & token receipts',
+      label: t('drawer.myVisits', 'My Token Passes & Visits'),
+      sublabel: t('drawer.myVisitsSub', 'Live queue tracker & token receipts'),
       icon: 'token',
       tab: 'appointments',
     },
     {
       id: 'prescriptions',
-      label: 'Prescriptions & Medical History',
-      sublabel: 'Digital Prescription & doctor advice records',
+      label: t('drawer.myPrescriptions', 'Prescriptions & Medical History'),
+      sublabel: t('drawer.myPrescriptionsSub', 'Digital Prescription & doctor advice records'),
       icon: 'receipt',
       tab: 'prescriptions',
+    },
+    {
+      id: 'about_doctor',
+      label: isHindi ? 'डॉ. अंकुर देशवाली एवं अस्पताल' : 'About Dr. Ankur Deshwali',
+      sublabel: isHindi
+        ? 'संस्थापक, मुख्य सर्जन एवं अस्पताल मिशन'
+        : 'Founder & Chief Pediatric Surgeon Profile',
+      icon: 'shield-check',
+      action: () => {
+        closeDrawer();
+        openAboutDoctorModal();
+      },
+      highlight: true,
     },
   ];
 
@@ -350,7 +379,7 @@ export const DrawerNavigation: React.FC = () => {
             {/* 1. ADMIN ROLE SPECIFIC NAVIGATION */}
             {activeRole === 'ADMIN' ? (
               <>
-                <Text style={styles.sectionHeading}>ADMIN CONTROL CONSOLE</Text>
+                <Text style={styles.sectionHeading}>{t('drawer.adminConsoleHeading', 'ADMIN CONTROL CONSOLE')}</Text>
                 {adminNavItems.map((item) => {
                   const isSelected = activeAdminTab === item.id;
                   return (
@@ -408,11 +437,33 @@ export const DrawerNavigation: React.FC = () => {
                     </TouchableOpacity>
                   );
                 })}
+
+                <TouchableOpacity
+                  style={[styles.navItem, styles.navItemHighlight, { marginTop: 6 }]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    closeDrawer();
+                    openAboutDoctorModal();
+                  }}
+                >
+                  <View style={[styles.navIconBox, styles.navIconBoxHighlight]}>
+                    <Icon name="shield-check" size={17} color={colors.white} />
+                  </View>
+                  <View style={styles.navTextCol}>
+                    <Text style={[styles.navLabel, styles.navLabelHighlight]}>
+                      {isHindi ? 'डॉ. अंकुर देशवाली एवं अस्पताल' : 'About Dr. Ankur Deshwali'}
+                    </Text>
+                    <Text style={styles.navSublabel}>
+                      {isHindi ? 'संस्थापक एवं मुख्य सर्जन' : 'Founder & Chief Surgeon Profile'}
+                    </Text>
+                  </View>
+                  <Icon name="chevron-right" size={13} color={colors.white} />
+                </TouchableOpacity>
               </>
             ) : (
               /* 2. PATIENT / DOCTOR / FRONT DESK NAVIGATION */
               <>
-                <Text style={styles.sectionHeading}>PATIENT CARE & SERVICES</Text>
+                <Text style={styles.sectionHeading}>{t('drawer.patientCareHeading', 'PATIENT CARE & SERVICES')}</Text>
                 {patientNavItems.map((item) => {
                   const isSelected = item.tab ? activeTab === item.tab : false;
                   return (
@@ -500,31 +551,55 @@ export const DrawerNavigation: React.FC = () => {
                 <Icon name="phone" size={15} color={colors.white} />
               </View>
               <View style={styles.emergencyTextCol}>
-                <Text style={styles.emergencyTitle}>24x7 Emergency & Trauma</Text>
-                <Text style={styles.emergencySub}>1800-7382-723 (Toll Free)</Text>
+                <Text style={styles.emergencyTitle}>{t('common.emergencyHelpline', '24x7 Emergency & Trauma')}</Text>
+                <Text style={styles.emergencySub}>{t('common.tollFreeHelpline', '1800-7382-723 (Toll Free)')}</Text>
               </View>
             </TouchableOpacity>
           </ScrollView>
 
           {/* Drawer Footer with Safe Bottom Inset */}
           <View style={[styles.drawerFooter, { paddingBottom: bottomInset + 8 }]}>
+            {/* Language Switcher Bar */}
+            <View style={styles.drawerLangRow}>
+              <View style={styles.drawerLangLabelRow}>
+                <Icon name="globe" size={13} color={colors.textSecondary} />
+                <Text style={styles.drawerLangTitle}>{t('settings.language', 'Language')}:</Text>
+              </View>
+              <View style={styles.drawerLangToggleGroup}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setLanguage('en')}
+                  style={[styles.drawerLangBtn, language === 'en' && styles.drawerLangBtnActive]}
+                >
+                  <Text style={[styles.drawerLangBtnText, language === 'en' && styles.drawerLangBtnTextActive]}>EN</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setLanguage('hi')}
+                  style={[styles.drawerLangBtn, language === 'hi' && styles.drawerLangBtnActive]}
+                >
+                  <Text style={[styles.drawerLangBtnText, language === 'hi' && styles.drawerLangBtnTextActive]}>हिन्दी</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
             <TouchableOpacity
               style={styles.logoutBtn}
               activeOpacity={0.8}
               onPress={() => {
                 closeDrawer();
                 Alert.alert(
-                  'Sign Out',
+                  t('common.signOut', 'Sign Out'),
                   'Sign out of Janseva Arogyam session?',
                   [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Sign Out', style: 'destructive', onPress: logout },
+                    { text: t('common.cancel', 'Cancel'), style: 'cancel' },
+                    { text: t('common.signOut', 'Sign Out'), style: 'destructive', onPress: logout },
                   ]
                 );
               }}
             >
               <Icon name="log-out" size={14} color="#DC2626" />
-              <Text style={styles.logoutText}>Sign Out</Text>
+              <Text style={styles.logoutText}>{t('common.signOut', 'Sign Out')}</Text>
             </TouchableOpacity>
 
             <Text style={styles.versionText}>Janseva Arogyam v2.6</Text>
@@ -784,5 +859,54 @@ const styles = StyleSheet.create({
   versionText: {
     fontSize: 9,
     color: '#94A3B8',
+  },
+  drawerLangRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    paddingBottom: 8,
+    marginBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  drawerLangLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  drawerLangTitle: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  drawerLangToggleGroup: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 6,
+    padding: 2,
+    gap: 2,
+  },
+  drawerLangBtn: {
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+  },
+  drawerLangBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  drawerLangBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  drawerLangBtnTextActive: {
+    color: colors.primary,
+    fontWeight: '800',
   },
 });

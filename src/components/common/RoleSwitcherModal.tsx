@@ -14,8 +14,10 @@ import { UserRole } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { Icon, IconName } from './Icon';
 import { Badge } from './Badge';
+import { useTranslation } from '../../i18n';
 
 export const RoleSwitcherModal: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeRole,
     setActiveRole,
@@ -36,36 +38,36 @@ export const RoleSwitcherModal: React.FC = () => {
   }[] = [
     {
       key: 'ADMIN',
-      title: 'Hospital Admin Console',
-      tagline: 'Manage doctors roster, branches & OPD, desk staff, lab catalog, revenue audit & EMR logs',
-      badge: 'Super Admin',
+      title: t('roleSwitcher.adminTitle', 'Hospital Admin Console'),
+      tagline: t('roleSwitcher.adminTagline', 'Manage doctors roster, branches & OPD, desk staff, lab catalog, revenue audit & EMR logs'),
+      badge: t('roleSwitcher.adminBadge', 'Super Admin'),
       icon: 'shield',
       color: '#6D28D9',
       bg: '#EDE9FE',
     },
     {
       key: 'FRONT_DESK',
-      title: 'Reception & Desk Staff (Ayan)',
-      tagline: 'OPD token chime calling, patient arrival verification, walk-in ticketing & cash register',
-      badge: 'Receptionist',
+      title: `${t('roleSwitcher.deskTitle', 'Reception & Desk Staff')} (Ayan)`,
+      tagline: t('roleSwitcher.deskTagline', 'OPD token chime calling, patient arrival verification, walk-in ticketing & cash register'),
+      badge: t('roleSwitcher.deskBadge', 'Receptionist'),
       icon: 'token',
       color: '#B45309',
       bg: '#FEF3C7',
     },
     {
       key: 'DOCTOR',
-      title: 'Doctor Portal (Dr. Ankur Deshwali)',
-      tagline: 'Live OPD queue caller, digital prescription pad & telemedicine video chamber',
-      badge: 'Chief Surgeon',
+      title: `${t('roleSwitcher.doctorTitle', 'Doctor Portal')} (Dr. Ankur Deshwali)`,
+      tagline: t('roleSwitcher.doctorTagline', 'Live OPD queue caller, digital prescription pad & telemedicine video chamber'),
+      badge: t('roleSwitcher.doctorBadge', 'Chief Surgeon'),
       icon: 'stethoscope',
       color: colors.secondaryDark,
       bg: '#D1FAE5',
     },
     {
       key: 'PATIENT',
-      title: 'Patient Portal (Aarav Sharma)',
-      tagline: 'Book OPD chamber passes, video consults, lab test booking & view digital prescriptions',
-      badge: 'Public App',
+      title: `${t('roleSwitcher.patientTitle', 'Patient Portal')} (Aarav Sharma)`,
+      tagline: t('roleSwitcher.patientTagline', 'Book OPD chamber passes, video consults, lab test booking & view digital prescriptions'),
+      badge: t('roleSwitcher.patientBadge', 'Public App'),
       icon: 'user',
       color: colors.primary,
       bg: '#E0F2FE',
@@ -95,9 +97,9 @@ export const RoleSwitcherModal: React.FC = () => {
           {/* Header */}
           <View style={styles.header}>
             <View>
-              <Text style={styles.headerTitle}>Select Active Portal Mode</Text>
+              <Text style={styles.headerTitle}>{t('roleSwitcher.title', 'Select Active Portal Mode')}</Text>
               <Text style={styles.headerSub}>
-                Instant access to Admin, Front Desk, Doctor & Patient portals
+                {t('roleSwitcher.subtitle', 'Instant access to Admin, Front Desk, Doctor & Patient portals')}
               </Text>
             </View>
             <TouchableOpacity onPress={closeRoleSwitcher} style={styles.closeBtn}>
@@ -136,7 +138,7 @@ export const RoleSwitcherModal: React.FC = () => {
                         {r.title}
                       </Text>
                       <Badge
-                        label={isActive ? 'ACTIVE' : r.badge}
+                        label={isActive ? t('common.active', 'ACTIVE') : r.badge}
                         variant={isActive ? 'success' : 'neutral'}
                         size="sm"
                       />

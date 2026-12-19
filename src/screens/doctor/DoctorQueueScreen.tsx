@@ -14,13 +14,16 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
 import { Button } from '../../components/common/Button';
 import { Icon } from '../../components/common/Icon';
+import { PendingQrPaymentsPanel } from '../../components/common/PendingQrPaymentsPanel';
 import { Appointment } from '../../types';
 
 export const DoctorQueueScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeRole,
     appointments,
@@ -71,7 +74,7 @@ export const DoctorQueueScreen: React.FC = () => {
     setIsRefreshing(true);
     await refreshRoleData();
     setIsRefreshing(false);
-    Alert.alert('Queue Synced', 'Live queue synced with Janseva Arogyam server.');
+    Alert.alert(t('appointments.liveSync', 'Queue Synced'), t('doctor.queueSyncedMsg', 'Live queue synced with Janseva Arogyam server.'));
   };
 
   const handleStartConsult = async (apt: Appointment) => {
@@ -81,24 +84,24 @@ export const DoctorQueueScreen: React.FC = () => {
       
       if (apt.consultationMode === 'ONLINE_VIDEO') {
         Alert.alert(
-          'Consultation Started',
-          `Patient ${apt.patientName} is in the queue. Joining video consultation chamber...`,
+          t('doctor.startConsultation', 'Consultation Started'),
+          `${t('common.patient', 'Patient')} ${apt.patientName} ${t('doctor.patientInQueueVideo', 'is in the queue. Joining video consultation chamber...')}`,
           [
             {
-              text: 'Join Video Call',
+              text: t('doctor.joinVideoChamber', 'Join Video Call'),
               onPress: () => openVideoCall(updatedApt),
             },
             {
-              text: 'View Details',
+              text: t('common.details', 'View Details'),
               style: 'cancel',
             },
           ]
         );
       } else {
-        Alert.alert('Consultation Started', `Now consulting with ${apt.patientName}.`);
+        Alert.alert(t('doctor.startConsultation', 'Consultation Started'), `${t('doctor.nowConsultingWith', 'Now consulting with')} ${apt.patientName}.`);
       }
     } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not start consultation.');
+      Alert.alert(t('common.status', 'Error'), e?.message || t('doctor.startConsultationError', 'Could not start consultation.'));
     }
   };
 
@@ -151,14 +154,14 @@ export const DoctorQueueScreen: React.FC = () => {
       <View style={styles.topHeader}>
         <View style={{ flex: 1 }}>
           <View style={styles.titleBadgeRow}>
-            <Text style={styles.mainTitle}>Live Patient Queue</Text>
+            <Text style={styles.mainTitle}>{t('doctor.liveOpdQueue', 'Live Patient Queue')}</Text>
             <View style={styles.realtimeBadge}>
               <View style={styles.greenDot} />
-              <Text style={styles.realtimeText}>REAL-TIME SYNC</Text>
+              <Text style={styles.realtimeText}>{t('appointments.liveSync', 'REAL-TIME SYNC')}</Text>
             </View>
           </View>
           <Text style={styles.subTitle}>
-            {doctor ? `${doctor.name} • ` : ''}Today's appointments & tokens
+            {doctor ? `${doctor.name} • ` : ''}{t('doctor.todayConsultations', "Today's appointments & tokens")}
           </Text>
         </View>
 
@@ -186,7 +189,7 @@ export const DoctorQueueScreen: React.FC = () => {
           style={[styles.kpiBox, styles.kpiBoxWaiting]}
         >
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#B45309' }]}>WAITING</Text>
+            <Text style={[styles.kpiLabel, { color: '#B45309' }]}>{t('common.waiting', 'WAITING')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#FEF3C7' }]}>
               <Icon name="token" size={16} color="#D97706" />
             </View>
@@ -203,7 +206,7 @@ export const DoctorQueueScreen: React.FC = () => {
           style={[styles.kpiBox, styles.kpiBoxCompleted]}
         >
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#047857' }]}>COMPLETED</Text>
+            <Text style={[styles.kpiLabel, { color: '#047857' }]}>{t('common.completed', 'COMPLETED')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#D1FAE5' }]}>
               <Icon name="check-circle" size={16} color="#059669" />
             </View>
@@ -220,7 +223,7 @@ export const DoctorQueueScreen: React.FC = () => {
           style={[styles.kpiBox, styles.kpiBoxCancelled]}
         >
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#DC2626' }]}>CANCELLED</Text>
+            <Text style={[styles.kpiLabel, { color: '#DC2626' }]}>{t('common.cancelled', 'CANCELLED')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#FEE2E2' }]}>
               <Icon name="close" size={16} color="#DC2626" />
             </View>
@@ -237,7 +240,7 @@ export const DoctorQueueScreen: React.FC = () => {
           style={[styles.kpiBox, styles.kpiBoxAll]}
         >
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#2563EB' }]}>ALL</Text>
+            <Text style={[styles.kpiLabel, { color: '#2563EB' }]}>{t('common.all', 'ALL')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#DBEAFE' }]}>
               <Icon name="user-check" size={16} color="#2563EB" />
             </View>
@@ -254,12 +257,12 @@ export const DoctorQueueScreen: React.FC = () => {
           <View style={styles.activeTopRow}>
             <View style={{ flex: 1 }}>
               <View style={styles.inConsultBadgeRow}>
-                <Badge label="CURRENTLY IN CONSULTATION" variant="primary" size="sm" />
+                <Badge label={t('doctor.consultingNow', 'CURRENTLY IN CONSULTATION')} variant="primary" size="sm" />
                 <Text style={styles.activeTokenText}>#{activePatient.tokenNumber}</Text>
               </View>
               <Text style={styles.activePatientName}>{activePatient.patientName}</Text>
               <Text style={styles.activePatientSub}>
-                {activePatient.patientAge} Yrs • {activePatient.patientGender} • {activePatient.clinicName}
+                {activePatient.patientAge} {t('common.yrs', 'Yrs')} • {activePatient.patientGender} • {activePatient.clinicName}
               </Text>
             </View>
           </View>
@@ -267,7 +270,7 @@ export const DoctorQueueScreen: React.FC = () => {
           <View style={styles.activeActionsRow}>
             {activePatient.consultationMode === 'ONLINE_VIDEO' && (
               <Button
-                title="Start Video"
+                title={t('video.videoOn', 'Start Video')}
                 onPress={() => openVideoCall(activePatient)}
                 variant="secondary"
                 size="sm"
@@ -276,7 +279,7 @@ export const DoctorQueueScreen: React.FC = () => {
               />
             )}
             <Button
-              title="Write Prescription"
+              title={t('doctor.writePrescription', 'Write Prescription')}
               onPress={() => openPrescriptionModal(activePatient)}
               variant="primary"
               size="sm"
@@ -284,7 +287,7 @@ export const DoctorQueueScreen: React.FC = () => {
               style={{ flex: 1.2 }}
             />
             <Button
-              title="Done"
+              title={t('common.done', 'Done')}
               onPress={() => completeConsultation(activePatient.id)}
               variant="outline"
               size="sm"
@@ -295,11 +298,14 @@ export const DoctorQueueScreen: React.FC = () => {
         </CompactCard>
       )}
 
+      {/* Pending UPI QR Payments Verification */}
+      <PendingQrPaymentsPanel onPaymentUpdated={refreshRoleData} />
+
       {/* 4. Search Bar */}
       <View style={styles.searchBox}>
         <Icon name="search" size={15} color={colors.textMuted} />
         <TextInput
-          placeholder="Search patient, token or branch..."
+          placeholder={t('common.search', 'Search patient, token or branch...')}
           placeholderTextColor={colors.textLight}
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -320,12 +326,12 @@ export const DoctorQueueScreen: React.FC = () => {
         contentContainerStyle={styles.filterScrollContent}
       >
         {[
-          { key: 'WAITING' as const, label: `Waiting  ${counts.WAITING}` },
-          { key: 'IN_CONSULT' as const, label: `In Consult  ${counts.IN_CONSULT}` },
-          { key: 'RESCHEDULED' as const, label: `Reschd.  ${counts.RESCHEDULED}` },
-          { key: 'CANCELLED' as const, label: `Cancelled  ${counts.CANCELLED}` },
-          { key: 'COMPLETED' as const, label: `Completed  ${counts.COMPLETED}` },
-          { key: 'ALL' as const, label: `All  ${counts.ALL}` },
+          { key: 'WAITING' as const, label: `${t('doctor.waitingPill', 'Waiting')}  ${counts.WAITING}` },
+          { key: 'IN_CONSULT' as const, label: `${t('doctor.inConsultPill', 'In Consult')}  ${counts.IN_CONSULT}` },
+          { key: 'RESCHEDULED' as const, label: `${t('doctor.rescheduledPill', 'Reschd.')}  ${counts.RESCHEDULED}` },
+          { key: 'CANCELLED' as const, label: `${t('doctor.cancelledPill', 'Cancelled')}  ${counts.CANCELLED}` },
+          { key: 'COMPLETED' as const, label: `${t('doctor.completedPill', 'Completed')}  ${counts.COMPLETED}` },
+          { key: 'ALL' as const, label: `${t('common.all', 'All')}  ${counts.ALL}` },
         ].map((tab) => {
           const isActive = activeFilter === tab.key;
           return (
@@ -353,17 +359,17 @@ export const DoctorQueueScreen: React.FC = () => {
         {isSyncing && docAppointments.length === 0 ? (
           <View style={[styles.emptyState, { paddingVertical: 40 }]}>
             <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.emptyTitle, { marginTop: 14 }]}>Syncing OPD Chamber Queue...</Text>
+            <Text style={[styles.emptyTitle, { marginTop: 14 }]}>{t('desk.syncing', 'Syncing OPD Chamber Queue...')}</Text>
             <Text style={styles.emptySub}>
-              Loading live patient tokens and waiting list from hospital server...
+              {t('desk.syncingSub', 'Loading live patient tokens and waiting list from hospital server...')}
             </Text>
           </View>
         ) : filteredPatients.length === 0 ? (
           <View style={styles.emptyState}>
             <Icon name="user-check" size={32} color={colors.textLight} />
-            <Text style={styles.emptyTitle}>No Patients in This Filter</Text>
+            <Text style={styles.emptyTitle}>{t('doctor.noActivePatient', 'No Patients in This Filter')}</Text>
             <Text style={styles.emptySub}>
-              Switch filters above or wait for new patient check-ins.
+              {t('desk.noPatientsSub', 'Switch filters above or wait for new patient check-ins.')}
             </Text>
           </View>
         ) : (
@@ -389,7 +395,7 @@ export const DoctorQueueScreen: React.FC = () => {
                     <View style={styles.nameRow}>
                       <Text style={styles.patientNameText}>{apt.patientName}</Text>
                     </View>
-                    <Text style={styles.patientAgeText}>{apt.patientAge} Years</Text>
+                    <Text style={styles.patientAgeText}>{apt.patientAge} {t('common.years', 'Years')}</Text>
 
                     <View style={styles.branchRow}>
                       <Icon name="hospital" size={11} color="#059669" />
@@ -412,7 +418,7 @@ export const DoctorQueueScreen: React.FC = () => {
                         color="#0F766E"
                       />
                       <Text style={styles.modeText}>
-                        {isVideo ? 'Video OPD' : 'In-Clinic'}
+                        {isVideo ? t('common.online', 'Video OPD') : t('common.offline', 'In-Clinic')}
                       </Text>
                     </View>
 
@@ -440,7 +446,7 @@ export const DoctorQueueScreen: React.FC = () => {
                             : styles.statusTextCancelled,
                         ]}
                       >
-                        {apt.status === 'CONFIRMED' ? 'WAITING' : apt.status}
+                        {apt.status === 'CONFIRMED' ? t('common.waiting', 'WAITING') : apt.status === 'IN_PROGRESS' ? t('common.inProgress', 'IN CONSULT') : apt.status === 'COMPLETED' ? t('common.completed', 'COMPLETED') : t('common.cancelled', 'CANCELLED')}
                       </Text>
                     </View>
                   </View>
@@ -455,7 +461,7 @@ export const DoctorQueueScreen: React.FC = () => {
                       style={styles.cardActionBtnPrimary}
                     >
                       <Icon name="stethoscope" size={12} color={colors.white} />
-                      <Text style={styles.cardActionBtnPrimaryText}>Start Consult</Text>
+                      <Text style={styles.cardActionBtnPrimaryText}>{t('doctor.startConsultation', 'Start Consult')}</Text>
                     </TouchableOpacity>
                   )}
 
@@ -466,7 +472,7 @@ export const DoctorQueueScreen: React.FC = () => {
                       style={styles.cardActionBtnSecondary}
                     >
                       <Icon name="video" size={12} color="#0D9488" />
-                      <Text style={styles.cardActionBtnSecondaryText}>Join Video</Text>
+                      <Text style={styles.cardActionBtnSecondaryText}>{t('doctor.joinVideoChamber', 'Join Video')}</Text>
                     </TouchableOpacity>
                   )}
 
@@ -477,7 +483,7 @@ export const DoctorQueueScreen: React.FC = () => {
                       style={styles.cardActionBtnOutline}
                     >
                       <Icon name="prescription" size={12} color={colors.primary} />
-                      <Text style={styles.cardActionBtnOutlineText}>Write Rx</Text>
+                      <Text style={styles.cardActionBtnOutlineText}>{t('doctor.writePrescription', 'Write Rx')}</Text>
                     </TouchableOpacity>
                   )}
 
@@ -488,7 +494,7 @@ export const DoctorQueueScreen: React.FC = () => {
                       style={styles.cardActionBtnDone}
                     >
                       <Icon name="check" size={12} color="#059669" />
-                      <Text style={styles.cardActionBtnDoneText}>Mark Done</Text>
+                      <Text style={styles.cardActionBtnDoneText}>{t('doctor.completeConsult', 'Mark Done')}</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -501,7 +507,7 @@ export const DoctorQueueScreen: React.FC = () => {
       {/* 7. Bottom Table Summary */}
       <View style={styles.bottomSummary}>
         <Text style={styles.bottomSummaryText}>
-          SHOWING {filteredPatients.length > 0 ? `1 - ${filteredPatients.length}` : '0'} OF {docAppointments.length} PATIENTS
+          {t('common.records', 'SHOWING')} {filteredPatients.length > 0 ? `1 - ${filteredPatients.length}` : '0'} OF {docAppointments.length} {t('common.patient', 'PATIENTS')}
         </Text>
       </View>
     </ScrollView>

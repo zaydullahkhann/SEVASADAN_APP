@@ -11,6 +11,7 @@ import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useApp } from '../context/AppContext';
+import { useTranslation } from '../i18n';
 import { Icon } from '../components/common/Icon';
 import { DoctorAvatar } from '../components/common/DoctorAvatar';
 import { Badge } from '../components/common/Badge';
@@ -24,6 +25,7 @@ import { LiveKitSetupModal } from '../components/video/LiveKitSetupModal';
 import { LiveKitVideoFeed } from '../components/video/LiveKitVideoFeed';
 
 export const VideoCallModal: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeRole,
     activeVideoAppointment,
@@ -34,11 +36,11 @@ export const VideoCallModal: React.FC = () => {
 
   const isDoctorRole = activeRole === 'DOCTOR';
   const otherPartyName = isDoctorRole
-    ? (activeVideoAppointment?.patientName || 'Patient')
+    ? (activeVideoAppointment?.patientName || t('common.patient', 'Patient'))
     : (activeVideoAppointment?.doctorName || 'Dr. Ankur Deshwali');
   const localPartyName = isDoctorRole
     ? (activeVideoAppointment?.doctorName || 'Dr. Ankur Deshwali')
-    : (activeVideoAppointment?.patientName || 'Patient');
+    : (activeVideoAppointment?.patientName || t('common.patient', 'Patient'));
 
   const [seconds, setSeconds] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -143,18 +145,18 @@ export const VideoCallModal: React.FC = () => {
       });
 
       Alert.alert(
-        'Doctor Ended Call',
+        t('video.endCall', 'Doctor Ended Call'),
         `${disconnectedName || otherPartyName} has ended the consultation.\n\nYour digital prescription has been signed and added to your records.`,
         [
           {
-            text: 'View Prescription',
+            text: t('prescriptions.title', 'View Prescription'),
             onPress: () => {
               closeVideoCall();
               setActiveTab('prescriptions');
             },
           },
           {
-            text: 'Done',
+            text: t('common.done', 'Done'),
             style: 'cancel',
             onPress: () => {
               closeVideoCall();
@@ -166,11 +168,11 @@ export const VideoCallModal: React.FC = () => {
     } else {
       // Doctor was on mobile and Patient disconnected
       Alert.alert(
-        'Patient Left Call',
+        t('video.endCall', 'Patient Left Call'),
         `${disconnectedName || otherPartyName} has disconnected from the room.`,
         [
           {
-            text: 'Close OPD Session',
+            text: t('common.close', 'Close OPD Session'),
             onPress: () => closeVideoCall(),
           },
         ],
@@ -182,18 +184,18 @@ export const VideoCallModal: React.FC = () => {
   const handleEndCall = () => {
     callEndedHandledRef.current = true;
     Alert.alert(
-      'End Telemedicine Consultation',
-      'Are you sure you want to end this video session with the doctor?',
+      t('video.confirmEnd', 'End Telemedicine Consultation'),
+      t('video.confirmEndMsg', 'Are you sure you want to end this video session with the doctor?'),
       [
         {
-          text: 'Resume Call',
+          text: t('common.cancel', 'Resume Call'),
           style: 'cancel',
           onPress: () => {
             callEndedHandledRef.current = false;
           },
         },
         {
-          text: 'End Consultation',
+          text: t('video.endCall', 'End Consultation'),
           style: 'destructive',
           onPress: () => {
             if (activeVideoAppointment) {
@@ -233,11 +235,11 @@ export const VideoCallModal: React.FC = () => {
 
             closeVideoCall();
             Alert.alert(
-              'Prescription Issued!',
+              t('prescriptionModal.rxIssuedSuccess', 'Prescription Issued!'),
               'Dr. Ankur Deshwali has signed and generated your Digital Prescription with dosage details.',
               [
                 {
-                  text: 'View Prescription',
+                  text: t('prescriptions.title', 'View Prescription'),
                   onPress: () => setActiveTab('prescriptions'),
                 },
               ]
@@ -279,7 +281,7 @@ export const VideoCallModal: React.FC = () => {
                   )}
                   <View style={styles.speakingIndicator}>
                     <Text style={styles.speakingWave}>
-                      ● {isDoctorRole ? 'Waiting for Patient...' : 'Dr. Ankur Speaking'}
+                      ● {isDoctorRole ? t('video.waitingForPatient', 'Waiting for Patient...') : t('video.speaking', 'Dr. Ankur Speaking')}
                     </Text>
                   </View>
                 </View>
@@ -294,7 +296,7 @@ export const VideoCallModal: React.FC = () => {
               {otherPartyName}
             </Text>
             <Text style={styles.docSub}>
-              {activeVideoAppointment?.clinicName || 'Online Tele-OPD'} • Token #{activeVideoAppointment?.tokenNumber || '001'}
+              {activeVideoAppointment?.clinicName || 'Online Tele-OPD'} • {t('common.token', 'Token')} #{activeVideoAppointment?.tokenNumber || '001'}
             </Text>
           </View>
 
@@ -337,7 +339,7 @@ export const VideoCallModal: React.FC = () => {
             {isVideoOff ? (
               <View style={styles.pipVideoOff}>
                 <Icon name="video-off" size={20} color={colors.textLight} />
-                <Text style={styles.pipOffText}>Cam Off</Text>
+                <Text style={styles.pipOffText}>{t('video.camOff', 'Cam Off')}</Text>
               </View>
             ) : (
               <View style={styles.pipVideoOn}>
@@ -346,7 +348,7 @@ export const VideoCallModal: React.FC = () => {
                 ) : (
                   <Icon name="user" size={24} color={colors.primary} />
                 )}
-                <Text style={styles.pipLabel}>You (HD)</Text>
+                <Text style={styles.pipLabel}>{t('video.you', 'You (HD)')}</Text>
               </View>
             )}
           </View>
@@ -355,7 +357,7 @@ export const VideoCallModal: React.FC = () => {
           {showNotes && (
             <View style={styles.notesPanel}>
               <View style={styles.notesHeader}>
-                <Text style={styles.notesTitle}>Doctor's Live Consultation Notes</Text>
+                <Text style={styles.notesTitle}>{t('video.notes', "Doctor's Live Consultation Notes")}</Text>
                 <TouchableOpacity onPress={() => setShowNotes(false)}>
                   <Icon name="close" size={12} color={colors.textSecondary} />
                 </TouchableOpacity>
@@ -363,7 +365,7 @@ export const VideoCallModal: React.FC = () => {
               <Text style={styles.notesBody}>
                 "Child's wound incision is well-healed. Mild redness is expected. Advised to continue oral hydration and finish the 3-day course. Schedule in-clinic checkup next week."
               </Text>
-              <Badge label="Added to Prescription" variant="success" size="sm" />
+              <Badge label={t('video.addedToRx', 'Added to Prescription')} variant="success" size="sm" />
             </View>
           )}
         </View>
@@ -380,7 +382,7 @@ export const VideoCallModal: React.FC = () => {
               size={18}
               color={isMuted ? colors.white : colors.text}
             />
-            <Text style={styles.controlLabel}>{isMuted ? 'Unmute' : 'Mute'}</Text>
+            <Text style={styles.controlLabel}>{isMuted ? t('video.unmute', 'Unmute') : t('video.mute', 'Mute')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -393,7 +395,7 @@ export const VideoCallModal: React.FC = () => {
               size={18}
               color={isVideoOff ? colors.white : colors.text}
             />
-            <Text style={styles.controlLabel}>{isVideoOff ? 'Start' : 'Stop'}</Text>
+            <Text style={styles.controlLabel}>{isVideoOff ? t('video.videoOn', 'Start') : t('video.videoOff', 'Stop')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -403,7 +405,7 @@ export const VideoCallModal: React.FC = () => {
           >
             <Icon name="switch-camera" size={18} color={colors.text} />
             <Text style={styles.controlLabel}>
-              {cameraFacing === 'front' ? 'Rear Cam' : 'Front Cam'}
+              {cameraFacing === 'front' ? t('video.switchCamera', 'Flip') : t('video.switchCamera', 'Front Cam')}
             </Text>
           </TouchableOpacity>
 
@@ -417,7 +419,7 @@ export const VideoCallModal: React.FC = () => {
               size={18}
               color={showNotes ? colors.white : colors.text}
             />
-            <Text style={styles.controlLabel}>Notes</Text>
+            <Text style={styles.controlLabel}>{t('video.notes', 'Notes')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -426,7 +428,7 @@ export const VideoCallModal: React.FC = () => {
             style={styles.endCallBtn}
           >
             <Icon name="call-end" size={20} color={colors.white} />
-            <Text style={styles.endCallLabel}>End</Text>
+            <Text style={styles.endCallLabel}>{t('video.endCall', 'End')}</Text>
           </TouchableOpacity>
         </View>
 

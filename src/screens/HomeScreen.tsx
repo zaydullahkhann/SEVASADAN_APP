@@ -10,6 +10,7 @@ import {
   Modal,
   RefreshControl,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { spacing } from '../theme/spacing';
@@ -21,6 +22,8 @@ import { DoctorAvatar } from '../components/common/DoctorAvatar';
 import { CompactCard } from '../components/common/CompactCard';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
+import { DoctorAwardsGrid } from '../components/common/DoctorAwardsGrid';
+import { useTranslation } from '../i18n';
 
 export const HomeScreen: React.FC = () => {
   const {
@@ -28,6 +31,7 @@ export const HomeScreen: React.FC = () => {
     adminBranches,
     selectedBranchId,
     openBookingModal,
+    openAboutDoctorModal,
     queueStatuses,
     setActiveTab,
     appointments,
@@ -37,6 +41,8 @@ export const HomeScreen: React.FC = () => {
     isLoading,
     refreshAll,
   } = useApp();
+
+  const { t, isHindi } = useTranslation();
 
   const availableDoctors = doctors;
   const availableClinics = adminBranches;
@@ -75,15 +81,18 @@ export const HomeScreen: React.FC = () => {
 
   const handleEmergencyCall = () => {
     Linking.openURL('tel:18007382723').catch(() => {
-      Alert.alert('Emergency Helpline', 'Call toll free: 1800-7382-723');
+      Alert.alert(
+        t('auth.emergencyHelplineTitle', '24x7 Emergency Helpline'),
+        t('auth.emergencyHelplineMsg', 'Call Toll-Free: 1800-7382-723 or +91 98260 11223')
+      );
     });
   };
 
   const handleCallClinic = (phone: string, branchName: string) => {
-    Alert.alert(`Call ${branchName}`, `Dial ${phone}?`, [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(`${t('common.call', 'Call')} ${branchName}`, `${t('common.call', 'Dial')} ${phone}?`, [
+      { text: t('common.cancel', 'Cancel'), style: 'cancel' },
       {
-        text: 'Call Now',
+        text: t('common.callNow', 'Call Now'),
         onPress: () =>
           Linking.openURL(`tel:${phone.replace(/\s+/g, '')}`).catch(() => {}),
       },
@@ -96,7 +105,7 @@ export const HomeScreen: React.FC = () => {
       query
     )}`;
     Linking.openURL(url).catch(() => {
-      Alert.alert('Directions', clinic.address);
+      Alert.alert(t('common.directions', 'Directions'), clinic.address);
     });
   };
 
@@ -133,17 +142,57 @@ export const HomeScreen: React.FC = () => {
       <View style={styles.heroBanner}>
         <View style={styles.heroTextWrap}>
           <View style={styles.heroTitleRow}>
-            <Text style={styles.heroGreeting}>Welcome to SEVASADAN</Text>
+            <Text style={styles.heroGreeting}>{t('home.welcome', 'Welcome to SEVASADAN')}</Text>
             <View style={styles.onlineBadge}>
               <Icon name="zap" size={10} color="#16A34A" />
-              <Text style={styles.onlineBadgeText}>OPD Active</Text>
+              <Text style={styles.onlineBadgeText}>{t('home.opdActive', 'OPD Active')}</Text>
             </View>
           </View>
           <Text style={styles.heroSubtitle}>
-            Fast OPD tokens & superspecialist consultations across 4 hospital branches
+            {t('home.heroSubtitle', 'Fast OPD tokens & superspecialist consultations across 4 hospital branches')}
           </Text>
         </View>
       </View>
+
+      {/* Featured Chief Surgeon Profile Banner */}
+      <TouchableOpacity
+        style={styles.featuredDoctorBanner}
+        onPress={openAboutDoctorModal}
+        activeOpacity={0.88}
+        accessibilityLabel="About Dr. Ankur Deshwali & Janseva Arogyam"
+      >
+        <View style={styles.featuredDocImgWrapper}>
+          <Image
+            source={require('../images/Dr_Ankur-BFB1qY0S.webp')}
+            style={styles.featuredDocImg}
+            resizeMode="cover"
+          />
+          <View style={styles.featuredDocCheck}>
+            <Icon name="check" size={10} color="#FFFFFF" />
+          </View>
+        </View>
+        <View style={styles.featuredDocInfo}>
+          <View style={styles.featuredBadgeRow}>
+            <View style={styles.featuredSurgeonBadge}>
+              <Icon name="shield-check" size={10} color={colors.primary} />
+              <Text style={styles.featuredSurgeonBadgeText}>FOUNDER & CHIEF SURGEON</Text>
+            </View>
+            <View style={styles.featuredMppscBadge}>
+              <Text style={styles.featuredMppscText}>3× MPPSC</Text>
+            </View>
+          </View>
+          <Text style={styles.featuredDocName}>Dr. Ankur Deshwali</Text>
+          <Text style={styles.featuredDocSpecialty} numberOfLines={1}>
+            Pediatric, Neonatal & Laparoscopic Surgeon (MCh)
+          </Text>
+          <View style={styles.featuredDocActionRow}>
+            <Text style={styles.featuredDocAction}>
+              About Doctor & Hospital Mission
+            </Text>
+            <Icon name="arrow-right" size={12} color={colors.primary} />
+          </View>
+        </View>
+      </TouchableOpacity>
 
       {/* 2. Primary Consultation Action Cards (Simplified 2-Card Layout) */}
       <View style={styles.actionGrid}>
@@ -157,40 +206,51 @@ export const HomeScreen: React.FC = () => {
             <Icon name="hospital" size={22} color={colors.white} />
           </View>
           <View style={styles.actionCardContent}>
-            <Text style={styles.actionTitle}>Book Hospital Visit</Text>
-            <Text style={styles.actionDesc}>Get OPD Token for Doctor Chamber</Text>
+            <Text style={styles.actionTitle}>{t('home.bookHospitalVisit', 'Book Hospital Visit')}</Text>
+            <Text style={styles.actionDesc}>{t('home.bookHospitalDesc', 'Get OPD Token for Doctor Chamber')}</Text>
           </View>
           <View style={styles.actionButtonPill}>
-            <Text style={styles.actionButtonText}>Get Token</Text>
+            <Text style={styles.actionButtonText}>{t('home.getToken', 'Get Token')}</Text>
             <Icon name="arrow-right" size={12} color={colors.primary} />
           </View>
         </TouchableOpacity>
 
-        {/* Video Consult */}
+        {/* Video Consult (Coming Soon Guard) */}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => openBookingModal({ consultationMode: 'ONLINE_VIDEO' })}
+          onPress={() => {
+            Alert.alert(
+              'Video Consultation Coming Soon',
+              'Telemedicine video calls are being upgraded and will be available soon. You can book an instant In-Hospital OPD token now.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Book Hospital Visit',
+                  onPress: () => openBookingModal({ consultationMode: 'IN_CLINIC' }),
+                },
+              ]
+            );
+          }}
           style={[styles.actionCard, styles.videoCard]}
         >
           <View style={[styles.actionIconBadge, { backgroundColor: colors.secondary }]}>
             <Icon name="video" size={22} color={colors.white} />
           </View>
           <View style={styles.actionCardContent}>
-            <Text style={styles.actionTitle}>Video Consultation</Text>
-            <Text style={styles.actionDesc}>Consult Specialists Online from Home</Text>
+            <Text style={styles.actionTitle}>{t('home.videoConsultation', 'Video Consultation')}</Text>
+            <Text style={styles.actionDesc}>{t('home.videoConsultDesc', 'Coming Soon • Upgrade in Progress')}</Text>
           </View>
-          <View style={[styles.actionButtonPill, { backgroundColor: colors.secondaryLight }]}>
-            <Text style={[styles.actionButtonText, { color: colors.secondaryDark }]}>Consult Online</Text>
-            <Icon name="arrow-right" size={12} color={colors.secondaryDark} />
+          <View style={[styles.actionButtonPill, { backgroundColor: '#FEF3C7' }]}>
+            <Text style={[styles.actionButtonText, { color: '#B45309' }]}>Coming Soon</Text>
           </View>
         </TouchableOpacity>
       </View>
 
       {/* 4. Specialties Filter */}
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Specialist Doctors</Text>
+        <Text style={styles.sectionTitle}>{t('home.specialistDoctors', 'Specialist Doctors')}</Text>
         <Text style={styles.sectionSubtitle}>
-          {filteredDoctors.length} specialist{filteredDoctors.length > 1 ? 's' : ''} available
+          {filteredDoctors.length} {t('home.specialistsAvailable', 'specialists available')}
         </Text>
       </View>
 
@@ -223,7 +283,7 @@ export const HomeScreen: React.FC = () => {
                   isSelected && styles.specialtyNameSelected,
                 ]}
               >
-                {spec.name}
+                {t(`specialties.${spec.id}`, spec.name)}
               </Text>
             </TouchableOpacity>
           );
@@ -234,13 +294,13 @@ export const HomeScreen: React.FC = () => {
       {(isSyncing || isLoading) && filteredDoctors.length === 0 ? (
         <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 36 }}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={{ marginTop: 12, fontSize: 13, fontWeight: '700', color: colors.text }}>Loading Available Doctors...</Text>
-          <Text style={{ marginTop: 4, fontSize: 11, color: colors.textMuted }}>Fetching specialist doctors & OPD roster</Text>
+          <Text style={{ marginTop: 12, fontSize: 13, fontWeight: '700', color: colors.text }}>{t('home.loadingDoctors', 'Loading Available Doctors...')}</Text>
+          <Text style={{ marginTop: 4, fontSize: 11, color: colors.textMuted }}>{t('home.fetchingDoctors', 'Fetching specialist doctors & OPD roster')}</Text>
         </View>
       ) : filteredDoctors.length === 0 ? (
         <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 36 }}>
           <Icon name="stethoscope" size={32} color={colors.textLight} />
-          <Text style={{ marginTop: 12, fontSize: 13, fontWeight: '700', color: colors.text }}>No Doctors Found</Text>
+          <Text style={{ marginTop: 12, fontSize: 13, fontWeight: '700', color: colors.text }}>{t('home.noDoctors', 'No Doctors Found')}</Text>
         </View>
       ) : (
         filteredDoctors.map((doc) => {
@@ -263,21 +323,21 @@ export const HomeScreen: React.FC = () => {
                   <Text style={styles.doctorName}>{doc.name}</Text>
                   {doc.isHeadSurgeon && (
                     <View style={styles.chiefBadge}>
-                      <Text style={styles.chiefBadgeText}>Chief</Text>
+                      <Text style={styles.chiefBadgeText}>{t('home.chief', 'Chief')}</Text>
                     </View>
                   )}
                 </View>
                 <View style={styles.doctorMetaRow}>
-                  <Text style={styles.doctorExp}>{doc.experienceYears}+ Yrs Experience</Text>
+                  <Text style={styles.doctorExp}>{doc.experienceYears}+ {t('home.yearsExp', 'Yrs Experience')}</Text>
                   <Text style={styles.metaDot}>•</Text>
-                  <Text style={styles.doctorFee}>₹{doc.consultationFeeClinic} OPD</Text>
+                  <Text style={styles.doctorFee}>₹{doc.consultationFeeClinic} {t('home.opdFee', 'OPD')}</Text>
                 </View>
               </View>
             </View>
 
             <View style={styles.doctorActionRow}>
               <Button
-                title="Book"
+                title={t('home.bookBtn', 'Book')}
                 onPress={() =>
                   openBookingModal({
                     doctorId: doc.id,
@@ -289,7 +349,7 @@ export const HomeScreen: React.FC = () => {
                 style={{ flex: 1 }}
               />
               <Button
-                title="Doctor Details"
+                title={t('home.doctorDetails', 'Doctor Details')}
                 onPress={() => setProfileModalDoctor(doc)}
                 variant="outline"
                 size="sm"
@@ -303,12 +363,12 @@ export const HomeScreen: React.FC = () => {
 
       {/* 6. Hospital Branches Section */}
       <View style={[styles.sectionHeader, { marginTop: 14 }]}>
-        <Text style={styles.sectionTitle}>Hospital Branches</Text>
+        <Text style={styles.sectionTitle}>{t('home.hospitalBranches', 'Hospital Branches')}</Text>
         <TouchableOpacity
           onPress={() => setActiveTab('clinics')}
           activeOpacity={0.75}
         >
-          <Text style={styles.sectionActionLink}>View All ›</Text>
+          <Text style={styles.sectionActionLink}>{t('home.viewAllBranches', 'View All ›')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -358,7 +418,7 @@ export const HomeScreen: React.FC = () => {
                   activeOpacity={0.75}
                 >
                   <Icon name="phone" size={12} color={colors.primary} />
-                  <Text style={styles.branchSmallBtnText}>Call</Text>
+                  <Text style={styles.branchSmallBtnText}>{t('home.callClinic', 'Call')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -367,7 +427,7 @@ export const HomeScreen: React.FC = () => {
                   activeOpacity={0.75}
                 >
                   <Icon name="location" size={12} color={colors.primary} />
-                  <Text style={styles.branchSmallBtnText}>Map</Text>
+                  <Text style={styles.branchSmallBtnText}>{t('home.mapDirections', 'Map')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -382,7 +442,7 @@ export const HomeScreen: React.FC = () => {
                 >
                   <Icon name="token" size={12} color={colors.white} />
                   <Text style={[styles.branchSmallBtnText, { color: colors.white }]}>
-                    Book
+                    {t('home.bookBtn', 'Book')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -401,8 +461,8 @@ export const HomeScreen: React.FC = () => {
           <Icon name="phone" size={18} color={colors.white} />
         </View>
         <View style={styles.emergencyTextWrap}>
-          <Text style={styles.emergencyTitle}>24x7 Emergency & Trauma Care</Text>
-          <Text style={styles.emergencySub}>Toll Free: 1800-7382-723 (Tap to Call)</Text>
+          <Text style={styles.emergencyTitle}>{t('home.emergencyCardTitle', '24x7 Emergency & Trauma Care')}</Text>
+          <Text style={styles.emergencySub}>{t('home.emergencyCardSub', 'Toll Free: 1800-7382-723 (Tap to Call)')}</Text>
         </View>
       </TouchableOpacity>
 
@@ -419,7 +479,7 @@ export const HomeScreen: React.FC = () => {
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderLeft}>
                   <Icon name="stethoscope" size={18} color={colors.primary} />
-                  <Text style={styles.modalTitle}>Doctor Details</Text>
+                  <Text style={styles.modalTitle}>{t('home.doctorDetails', 'Doctor Details')}</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setProfileModalDoctor(null)}
@@ -445,18 +505,53 @@ export const HomeScreen: React.FC = () => {
                       {profileModalDoctor.qualification}
                     </Text>
                     <Text style={styles.modalDocReg}>
-                      Registration: {profileModalDoctor.regNumber}
+                      {t('common.registration', 'Registration')}: {profileModalDoctor.regNumber}
                     </Text>
                   </View>
                 </View>
 
                 <View style={styles.modalSection}>
-                  <Text style={styles.modalSectionHeading}>About Doctor</Text>
+                  <Text style={styles.modalSectionHeading}>{t('home.aboutDoctor', 'About Doctor')}</Text>
                   <Text style={styles.modalSectionBody}>{profileModalDoctor.bio}</Text>
                 </View>
 
+                {/* 2-2 Awards Grid for Chief Surgeon Dr. Ankur Deshwali */}
+                {(profileModalDoctor.id === 'doc-ankur' || profileModalDoctor.isHeadSurgeon) && (
+                  <View style={{ marginBottom: 14 }}>
+                    <DoctorAwardsGrid showSectionTitle={true} />
+
+                    <TouchableOpacity
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: '#EFF6FF',
+                        padding: 10,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: '#BAE6FD',
+                        marginTop: 10,
+                      }}
+                      onPress={() => {
+                        setProfileModalDoctor(null);
+                        openAboutDoctorModal();
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                        <Icon name="shield-check" size={14} color={colors.primary} />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                          {isHindi
+                            ? 'विस्तृत जीवन परिचय एवं अस्पताल मिशन पढ़ें'
+                            : 'Read Full Doctor Story & Hospital Mission'}
+                        </Text>
+                      </View>
+                      <Icon name="chevron-right" size={13} color={colors.primary} />
+                    </TouchableOpacity>
+                  </View>
+                )}
+
                 <View style={styles.modalSection}>
-                  <Text style={styles.modalSectionHeading}>OPD Chamber Schedule</Text>
+                  <Text style={styles.modalSectionHeading}>{t('home.chamberSchedule', 'OPD Chamber Schedule')}</Text>
                   <View style={styles.scheduleRow}>
                     <Icon name="clock" size={14} color={colors.primary} />
                     <Text style={styles.scheduleDetailText}>
@@ -466,16 +561,16 @@ export const HomeScreen: React.FC = () => {
                 </View>
 
                 <View style={styles.modalSection}>
-                  <Text style={styles.modalSectionHeading}>Consultation Fees</Text>
+                  <Text style={styles.modalSectionHeading}>{t('home.consultationFees', 'Consultation Fees')}</Text>
                   <View style={styles.feeGrid}>
                     <View style={styles.feeItem}>
-                      <Text style={styles.feeItemLabel}>In-Clinic OPD Visit</Text>
+                      <Text style={styles.feeItemLabel}>{t('home.inClinicOpd', 'In-Clinic OPD Visit')}</Text>
                       <Text style={styles.feeItemValue}>
                         ₹{profileModalDoctor.consultationFeeClinic}
                       </Text>
                     </View>
                     <View style={styles.feeItem}>
-                      <Text style={styles.feeItemLabel}>Video Consultation</Text>
+                      <Text style={styles.feeItemLabel}>{t('home.videoConsultFee', 'Video Consultation')}</Text>
                       <Text style={styles.feeItemValue}>
                         ₹{profileModalDoctor.consultationFeeOnline}
                       </Text>
@@ -486,7 +581,7 @@ export const HomeScreen: React.FC = () => {
 
               <View style={styles.modalFooter}>
                 <Button
-                  title="Book Appointment"
+                  title={t('home.bookAppointment', 'Book Appointment')}
                   onPress={() => {
                     const docId = profileModalDoctor.id;
                     setProfileModalDoctor(null);
@@ -682,6 +777,108 @@ const styles = StyleSheet.create({
   passActionBtnText: {
     fontSize: typography.sizes.xs,
     fontWeight: typography.weights.semiBold,
+    color: colors.primary,
+  },
+  featuredDoctorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1.5,
+    borderColor: '#BAE6FD',
+    elevation: 2,
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    gap: 12,
+  },
+  featuredDocImgWrapper: {
+    position: 'relative',
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    backgroundColor: '#E0F2FE',
+  },
+  featuredDocImg: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+  },
+  featuredDocCheck: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#10B981',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  featuredDocInfo: {
+    flex: 1,
+  },
+  featuredBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 3,
+  },
+  featuredSurgeonBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F0F9FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+  },
+  featuredSurgeonBadgeText: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: 0.4,
+  },
+  featuredMppscBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  featuredMppscText: {
+    fontSize: 8.5,
+    fontWeight: '700',
+    color: '#D97706',
+  },
+  featuredDocName: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 1,
+  },
+  featuredDocSpecialty: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+    marginBottom: 4,
+  },
+  featuredDocActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  featuredDocAction: {
+    fontSize: 10.5,
+    fontWeight: '700',
     color: colors.primary,
   },
   actionGrid: {

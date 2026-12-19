@@ -15,13 +15,16 @@ import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useApp } from '../../context/AppContext';
+import { useTranslation } from '../../i18n';
 import { Appointment } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { CompactCard } from '../../components/common/CompactCard';
 import { Button } from '../../components/common/Button';
 import { Icon } from '../../components/common/Icon';
+import { PendingQrPaymentsPanel } from '../../components/common/PendingQrPaymentsPanel';
 
 export const FrontDeskScreen: React.FC = () => {
+  const { t } = useTranslation();
   const {
     activeDeskBranchId,
     appointments,
@@ -71,8 +74,8 @@ export const FrontDeskScreen: React.FC = () => {
   const handleCallTokenChime = (token: string, patient: string) => {
     advanceQueue(activeDeskBranchId);
     Alert.alert(
-      'Token Announcement Chime',
-      `Calling Token #${token} (${patient}) on Counter TV Screen & Chamber Audio Chime.`
+      t('desk.callToken', 'Token Announcement Chime'),
+      `${t('desk.callToken', 'Calling Token')} #${token} (${patient})`
     );
   };
 
@@ -99,15 +102,15 @@ export const FrontDeskScreen: React.FC = () => {
         <View style={styles.receptionBadgeRow}>
           <View style={styles.receptionBadge}>
             <Icon name="desk" size={11} color="#FFFFFF" />
-            <Text style={styles.receptionBadgeText}>FRONT DESK RECEPTION PORTAL</Text>
+            <Text style={styles.receptionBadgeText}>{t('desk.receptionBadge', 'FRONT DESK RECEPTION PORTAL')}</Text>
           </View>
         </View>
 
         <View style={styles.bannerContentRow}>
           <View style={{ flex: 1, paddingRight: 8 }}>
-            <Text style={styles.bannerTitle}>OPD Desk & Walk-in Token Management</Text>
+            <Text style={styles.bannerTitle}>{t('desk.bannerTitle', 'OPD Desk & Walk-in Token Management')}</Text>
             <Text style={styles.bannerSubtitle}>
-              Register walk-in patients on-ground, collect cash payments, assign tokens & manage live lobby queue across branches seamlessly.
+              {t('desk.bannerSubtitle', 'Register walk-in patients on-ground, collect cash payments, assign tokens & manage live lobby queue across branches seamlessly.')}
             </Text>
           </View>
 
@@ -116,7 +119,7 @@ export const FrontDeskScreen: React.FC = () => {
             onPress={openWalkInModal}
             activeOpacity={0.85}
           >
-            <Text style={styles.btnBookWalkInText}>Book Walk-In Patient (Cash)</Text>
+            <Text style={styles.btnBookWalkInText}>{t('desk.bookWalkInBtn', 'Book Walk-In Patient (Cash)')}</Text>
             <Icon name="plus" size={13} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
@@ -127,7 +130,7 @@ export const FrontDeskScreen: React.FC = () => {
         {/* Box 1: WAITING QUEUE */}
         <View style={[styles.kpiBox, styles.kpiBoxWaiting]}>
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#1E40AF' }]}>WAITING QUEUE</Text>
+            <Text style={[styles.kpiLabel, { color: '#1E40AF' }]}>{t('desk.waitingQueue', 'WAITING QUEUE')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#DBEAFE' }]}>
               <Icon name="clock" size={15} color="#2563EB" />
             </View>
@@ -135,13 +138,13 @@ export const FrontDeskScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#1E3A8A' }]}>
             {waitingList.length}
           </Text>
-          <Text style={styles.kpiSubText}>Patients waiting in lobby</Text>
+          <Text style={styles.kpiSubText}>{t('desk.waitingLobby', 'Patients waiting in lobby')}</Text>
         </View>
 
         {/* Box 2: INSIDE CONSULTATION */}
         <View style={[styles.kpiBox, styles.kpiBoxConsult]}>
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#047857' }]}>INSIDE CONSULTATION</Text>
+            <Text style={[styles.kpiLabel, { color: '#047857' }]}>{t('desk.inConsultation', 'INSIDE CONSULTATION')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#D1FAE5' }]}>
               <Icon name="stethoscope" size={15} color="#059669" />
             </View>
@@ -149,13 +152,13 @@ export const FrontDeskScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#065F46' }]}>
             {inConsultList.length}
           </Text>
-          <Text style={styles.kpiSubText}>Currently with doctor</Text>
+          <Text style={styles.kpiSubText}>{t('desk.activeChamber', 'Currently with doctor')}</Text>
         </View>
 
         {/* Box 3: COMPLETED TODAY */}
         <View style={[styles.kpiBox, styles.kpiBoxCompleted]}>
           <View style={styles.kpiTopRow}>
-            <Text style={[styles.kpiLabel, { color: '#7C3AED' }]}>COMPLETED TODAY</Text>
+            <Text style={[styles.kpiLabel, { color: '#7C3AED' }]}>{t('desk.completedToday', 'COMPLETED TODAY')}</Text>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#EDE9FE' }]}>
               <Icon name="check-circle" size={15} color="#7C3AED" />
             </View>
@@ -163,14 +166,14 @@ export const FrontDeskScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#5B21B6' }]}>
             {completedList.length}
           </Text>
-          <Text style={styles.kpiSubText}>Finished OPD visits</Text>
+          <Text style={styles.kpiSubText}>{t('desk.successfullyTreated', 'Finished OPD visits')}</Text>
         </View>
 
         {/* Box 4: ACTIVE DOCTORS */}
         <View style={[styles.kpiBox, styles.kpiBoxDoctors]}>
           <View style={styles.kpiTopRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={[styles.kpiLabel, { color: '#D97706' }]}>ACTIVE DOCTORS</Text>
+              <Text style={[styles.kpiLabel, { color: '#D97706' }]}>{t('desk.activeDoctors', 'ACTIVE DOCTORS')}</Text>
               <View style={styles.orangeDot} />
             </View>
             <View style={[styles.kpiIconWrap, { backgroundColor: '#FEF3C7' }]}>
@@ -180,16 +183,19 @@ export const FrontDeskScreen: React.FC = () => {
           <Text style={[styles.kpiValue, { color: '#B45309' }]}>
             {activeDoctorsCount}
           </Text>
-          <Text style={styles.kpiSubText}>In this branch chamber</Text>
+          <Text style={styles.kpiSubText}>{t('desk.onDutyChambers', 'In this branch chamber')}</Text>
         </View>
       </View>
 
-      {/* 3. Section: Today's In-Clinic OPD Token Queue */}
+      {/* 3. Pending UPI QR Payments Verification */}
+      <PendingQrPaymentsPanel branchId={activeDeskBranchId} onPaymentUpdated={refreshAll} />
+
+      {/* 4. Section: Today's In-Clinic OPD Token Queue */}
       <View style={styles.queueCardContainer}>
         <View style={styles.sectionHeaderRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.queueSectionTitle}>Today's In-Clinic OPD Token Queue</Text>
-            <Text style={styles.queueSectionSub}>Real-time status updates and walk-in token details</Text>
+            <Text style={styles.queueSectionTitle}>{t('desk.todayQueue', "Today's In-Clinic OPD Token Queue")}</Text>
+            <Text style={styles.queueSectionSub}>{t('desk.todayQueueSub', 'Real-time status updates and walk-in token details')}</Text>
           </View>
         </View>
 
@@ -197,7 +203,7 @@ export const FrontDeskScreen: React.FC = () => {
         <View style={styles.searchBar}>
           <Icon name="search" size={14} color={colors.textMuted} />
           <TextInput
-            placeholder="Search token #, patient name or phone..."
+            placeholder={t('desk.searchPlaceholder', 'Search token #, patient name or phone...')}
             placeholderTextColor={colors.textLight}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -213,10 +219,10 @@ export const FrontDeskScreen: React.FC = () => {
         {/* Filter Pills */}
         <View style={styles.filterPillsRow}>
           {[
-            { key: 'ALL' as const, label: `All (${branchAppointments.length})` },
-            { key: 'WAITING' as const, label: `Waiting (${waitingList.length})` },
-            { key: 'IN_PROGRESS' as const, label: `In Consult (${inConsultList.length})` },
-            { key: 'COMPLETED' as const, label: `Completed (${completedList.length})` },
+            { key: 'ALL' as const, label: `${t('common.all', 'All')} (${branchAppointments.length})` },
+            { key: 'WAITING' as const, label: `${t('common.waiting', 'Waiting')} (${waitingList.length})` },
+            { key: 'IN_PROGRESS' as const, label: `${t('common.inProgress', 'In Consult')} (${inConsultList.length})` },
+            { key: 'COMPLETED' as const, label: `${t('common.completed', 'Completed')} (${completedList.length})` },
           ].map((tab) => (
             <TouchableOpacity
               key={tab.key}
@@ -242,9 +248,9 @@ export const FrontDeskScreen: React.FC = () => {
         {isSyncing && branchAppointments.length === 0 ? (
           <View style={[styles.emptyStateContainer, { paddingVertical: 40 }]}>
             <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.emptyStateTitle, { marginTop: 14 }]}>Syncing Front Desk OPD Queue...</Text>
+            <Text style={[styles.emptyStateTitle, { marginTop: 14 }]}>{t('desk.syncing', 'Syncing Front Desk OPD Queue...')}</Text>
             <Text style={styles.emptyStateSub}>
-              Loading live check-ins and tokens from hospital server...
+              {t('desk.syncingSub', 'Loading live check-ins and tokens from hospital server...')}
             </Text>
           </View>
         ) : filteredList.length === 0 ? (
@@ -252,12 +258,12 @@ export const FrontDeskScreen: React.FC = () => {
             <View style={styles.emptyIconCircle}>
               <Icon name="user" size={28} color="#94A3B8" />
             </View>
-            <Text style={styles.emptyStateTitle}>No Patient Available in queue currently</Text>
+            <Text style={styles.emptyStateTitle}>{t('desk.noPatients', 'No Patient Available in queue currently')}</Text>
             <Text style={styles.emptyStateSub}>
-              Click "Book Walk-In Patient" to register ground walk-ins.
+              {t('desk.noPatientsSub', 'Click "Book Walk-In Patient" to register ground walk-ins.')}
             </Text>
             <Button
-              title="Book Walk-In Patient"
+              title={t('desk.bookWalkInBtn', 'Book Walk-In Patient')}
               onPress={openWalkInModal}
               variant="primary"
               size="sm"
@@ -277,12 +283,18 @@ export const FrontDeskScreen: React.FC = () => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.patientNameHeading}>{apt.patientName}</Text>
                     <Text style={styles.patientSubMeta}>
-                      {apt.patientAge}y • {apt.patientGender} • +91 {apt.patientPhone}
+                      {apt.patientAge}{t('common.yrs', 'y')} • {apt.patientGender} • +91 {apt.patientPhone}
                     </Text>
                   </View>
 
                   <Badge
-                    label={apt.status}
+                    label={
+                      apt.status === 'CONFIRMED'
+                        ? t('common.waiting', 'WAITING')
+                        : apt.status === 'IN_PROGRESS'
+                        ? t('common.inProgress', 'IN CONSULT')
+                        : t('common.completed', 'COMPLETED')
+                    }
                     variant={
                       apt.status === 'COMPLETED'
                         ? 'neutral'
@@ -296,17 +308,17 @@ export const FrontDeskScreen: React.FC = () => {
 
                 <View style={styles.tokenQueueCardMiddle}>
                   <View style={styles.middleMetaCol}>
-                    <Text style={styles.metaColLabel}>Doctor:</Text>
+                    <Text style={styles.metaColLabel}>{t('common.doctor', 'Doctor')}:</Text>
                     <Text style={styles.metaColVal}>{apt.doctorName}</Text>
                   </View>
                   <View style={styles.middleMetaCol}>
-                    <Text style={styles.metaColLabel}>Slot / Time:</Text>
+                    <Text style={styles.metaColLabel}>{t('common.time', 'Slot / Time')}:</Text>
                     <Text style={styles.metaColVal}>{apt.timeSlot}</Text>
                   </View>
                   <View style={styles.middleMetaCol}>
-                    <Text style={styles.metaColLabel}>Payment:</Text>
+                    <Text style={styles.metaColLabel}>{t('appointments.payment', 'Payment')}:</Text>
                     <Text style={[styles.metaColVal, { color: colors.primary }]}>
-                      ₹{apt.feePaid} ({apt.paymentMethod === 'CASH_COUNTER' ? 'Cash' : 'UPI'})
+                      ₹{apt.feePaid} ({apt.paymentMethod === 'CASH_COUNTER' ? t('booking.cash', 'Cash') : t('booking.upi', 'UPI')})
                     </Text>
                   </View>
                 </View>
@@ -315,7 +327,7 @@ export const FrontDeskScreen: React.FC = () => {
                 <View style={styles.cardActionsRow}>
                   {apt.status === 'CONFIRMED' && (
                     <Button
-                      title="Call Chime"
+                      title={t('desk.callToken', 'Call Chime')}
                       onPress={() => handleCallTokenChime(apt.tokenNumber, apt.patientName)}
                       variant="secondary"
                       size="sm"
@@ -325,7 +337,7 @@ export const FrontDeskScreen: React.FC = () => {
                   )}
                   {!apt.arrivedAtClinic && (
                     <Button
-                      title="Check In"
+                      title={t('desk.checkIn', 'Check In')}
                       onPress={() => checkInPatient(apt.id)}
                       variant="primary"
                       size="sm"
@@ -334,7 +346,7 @@ export const FrontDeskScreen: React.FC = () => {
                     />
                   )}
                   <Button
-                    title="Print Slip"
+                    title={t('desk.printPass', 'Print Slip')}
                     onPress={() => handlePrintPass(apt)}
                     variant="outline"
                     size="sm"
@@ -360,8 +372,8 @@ export const FrontDeskScreen: React.FC = () => {
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <View>
-                  <Text style={styles.modalTitle}>OPD Token Pass Slip</Text>
-                  <Text style={styles.modalSub}>Token #{selectedAptDetails.tokenNumber}</Text>
+                  <Text style={styles.modalTitle}>{t('desk.tokenSlip', 'OPD Token Pass Slip')}</Text>
+                  <Text style={styles.modalSub}>{t('common.token', 'Token')} #{selectedAptDetails.tokenNumber}</Text>
                 </View>
                 <TouchableOpacity onPress={() => setSelectedAptDetails(null)}>
                   <Icon name="close" size={16} color={colors.textSecondary} />
@@ -370,24 +382,24 @@ export const FrontDeskScreen: React.FC = () => {
 
               <ScrollView style={{ padding: 14 }} showsVerticalScrollIndicator={false}>
                 <View style={styles.slipBox}>
-                  <Text style={styles.slipHospitalName}>JANSEVA AROGYAM HOSPITAL</Text>
+                  <Text style={styles.slipHospitalName}>{t('common.hospitalNetwork', 'JANSEVA AROGYAM HOSPITAL')}</Text>
                   <Text style={styles.slipBranchName}>{selectedAptDetails.clinicName}</Text>
                   <View style={styles.slipDivider} />
-                  <Text style={styles.slipBigToken}>TOKEN #{selectedAptDetails.tokenNumber}</Text>
+                  <Text style={styles.slipBigToken}>{t('common.token', 'TOKEN')} #{selectedAptDetails.tokenNumber}</Text>
                   <Text style={styles.slipPatientName}>{selectedAptDetails.patientName}</Text>
                   <Text style={styles.slipMeta}>
-                    Consultant: {selectedAptDetails.doctorName}
-                    {'\n'}Date: {selectedAptDetails.date} • {selectedAptDetails.timeSlot}
-                    {'\n'}Payment: ₹{selectedAptDetails.feePaid} ({selectedAptDetails.paymentMethod === 'CASH_COUNTER' ? 'Cash at Counter' : 'Online UPI'})
+                    {t('common.doctor', 'Consultant')}: {selectedAptDetails.doctorName}
+                    {'\n'}{t('common.date', 'Date')}: {selectedAptDetails.date} • {selectedAptDetails.timeSlot}
+                    {'\n'}{t('appointments.payment', 'Payment')}: ₹{selectedAptDetails.feePaid} ({selectedAptDetails.paymentMethod === 'CASH_COUNTER' ? t('booking.payAtCounter', 'Cash at Counter') : t('booking.payOnline', 'Online UPI')})
                   </Text>
                 </View>
               </ScrollView>
 
               <View style={styles.modalFooter}>
                 <Button
-                  title="Print Token Slip"
+                  title={t('desk.printPass', 'Print Token Slip')}
                   onPress={() => {
-                    Alert.alert('Printing Slip', `Token Slip #${selectedAptDetails.tokenNumber} sent to counter thermal printer.`);
+                    Alert.alert(t('desk.printPass', 'Printing Slip'), `Token Slip #${selectedAptDetails.tokenNumber} sent to counter thermal printer.`);
                     setSelectedAptDetails(null);
                   }}
                   variant="primary"
@@ -396,7 +408,7 @@ export const FrontDeskScreen: React.FC = () => {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  title="Close"
+                  title={t('common.close', 'Close')}
                   onPress={() => setSelectedAptDetails(null)}
                   variant="outline"
                   size="md"

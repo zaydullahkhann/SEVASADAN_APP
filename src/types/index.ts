@@ -2,11 +2,11 @@ export type ConsultationMode = 'IN_CLINIC' | 'ONLINE_VIDEO';
 
 export type PatientType = 'NEW' | 'EXISTING' | 'FOLLOW_UP';
 
-export type AppointmentStatus = 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
-export type PaymentMethod = 'ONLINE_UPI' | 'CASH_COUNTER';
+export type PaymentMethod = 'ONLINE_UPI' | 'QR' | 'CASH_COUNTER';
 
-export type PaymentStatus = 'PAID' | 'PENDING' | 'WAIVED';
+export type PaymentStatus = 'PAID' | 'PENDING' | 'WAIVED' | 'PROOF_SUBMITTED' | 'VERIFIED' | 'REJECTED';
 
 export type UserRole = 'PATIENT' | 'DOCTOR' | 'FRONT_DESK' | 'ADMIN';
 
@@ -159,6 +159,44 @@ export interface Appointment {
   previousAppointmentId?: string;
   isWalkIn?: boolean;
   arrivedAtClinic?: boolean;
+  utrNumber?: string;
+  holdExpiresAt?: string;
+  payment?: {
+    id: string;
+    utrNumber: string;
+    status: PaymentStatus;
+    amount?: number;
+    rejectReason?: string | null;
+    submittedAt?: string;
+    verifiedAt?: string | null;
+    rejectedAt?: string | null;
+  } | null;
+}
+
+export interface PendingPaymentRecord {
+  id: string;
+  amount: number;
+  utrNumber: string;
+  status: PaymentStatus;
+  submittedAt: string;
+  appointmentId?: string | null;
+  serviceOrderId?: string | null;
+  hasScreenshot?: boolean;
+  appointment?: {
+    id: string;
+    appointmentDate: string;
+    timeSlot: string;
+    branchId?: string | null;
+    holdExpiresAt?: string | null;
+    patient?: { id: string; name: string; phone?: string | null; patientId?: string | null } | null;
+    doctor?: { id: string; name: string; specialization?: string | null } | null;
+    branch?: { id: string; name: string } | null;
+  } | null;
+  serviceOrder?: {
+    id: string;
+    patient?: { id: string; name: string; phone?: string | null; patientId?: string | null } | null;
+    service?: { id: string; name: string; category: string; price: number } | null;
+  } | null;
 }
 
 export interface Medication {
@@ -256,6 +294,10 @@ export interface AuthUser {
   email?: string;
   clinicId?: string;
   doctorId?: string;
+  patientId?: string;
+  age?: number;
+  walletBalance?: number;
+  referralCode?: string;
 }
 
 export interface DemoCredential {
@@ -281,8 +323,8 @@ export const DEMO_CREDENTIALS: Record<UserRole, DemoCredential> = {
     role: 'DOCTOR',
     id: 'alisamad9571@gmail.com',
     pass: 'Doctor@12345',
-    name: 'Dr. Syed',
-    subtitle: 'Consultant Specialist (OPD Chamber)',
+    name: 'Dr. Ankur Deshwali',
+    subtitle: 'Founder & Chief Pediatric Surgeon (OPD Chamber)',
     doctorId: 'doc-ankur',
     clinicId: 'sarangpur',
   },

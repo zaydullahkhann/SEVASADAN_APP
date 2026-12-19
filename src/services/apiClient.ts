@@ -1,4 +1,4 @@
-import { getApiBaseUrl, API_CONFIG } from './apiConfig';
+import { getApiBaseUrl, API_CONFIG, FALLBACK_BACKEND_URL } from './apiConfig';
 
 export interface ApiResponse<T = any> {
   status: 'success' | 'error' | 'fail';
@@ -12,15 +12,27 @@ export class ApiError extends Error {
   public statusCode: number;
   public errorCode?: string;
   public responseData?: any;
+  public readonly isApiError = true;
 
   constructor(message: string, statusCode: number = 500, errorCode?: string, responseData?: any) {
-    const cleanMsg = typeof message === 'string' && message.trim() ? message : 'An unexpected error occurred.';
+    const cleanMsg = typeof message === 'string' && message.trim() ? message.trim() : 'An unexpected error occurred.';
     super(cleanMsg);
     this.name = 'ApiError';
     this.statusCode = statusCode;
     this.errorCode = errorCode;
     this.responseData = responseData;
+    Object.setPrototypeOf(this, ApiError.prototype);
   }
+}
+
+export function isApiError(err: any): err is ApiError {
+  return Boolean(
+    err &&
+      (err instanceof ApiError ||
+        err.isApiError === true ||
+        err.name === 'ApiError' ||
+        typeof err.statusCode === 'number')
+  );
 }
 
 /**
@@ -36,36 +48,55 @@ export function extractErrorMessage(responseBody: any, status: number = 500): st
     return `Request failed with status ${status}`;
   }
   if (typeof responseBody === 'string') {
-    return responseBody;
+    try {
+      const parsed = JSON.parse(responseBody);
+      return extractErrorMessage(parsed, status);
+    } catch {
+      return responseBody.trim() || `Request failed with status ${status}`;
+    }
   }
   if (typeof responseBody === 'object') {
-    // 1. Backend standard { error: { message, code } }
+    // 1. Backend standard { error: { message, code } } or { error: "..." }
     if (responseBody.error) {
       if (typeof responseBody.error === 'string' && responseBody.error.trim()) {
-        return responseBody.error;
+        return responseBody.error.trim();
       }
-      if (
-        typeof responseBody.error === 'object' &&
-        typeof responseBody.error.message === 'string' &&
-        responseBody.error.message.trim()
-      ) {
-        return responseBody.error.message;
+      if (typeof responseBody.error === 'object') {
+        if (typeof responseBody.error.message === 'string' && responseBody.error.message.trim()) {
+          return responseBody.error.message.trim();
+        }
+        if (typeof responseBody.error.msg === 'string' && responseBody.error.msg.trim()) {
+          return responseBody.error.msg.trim();
+        }
       }
     }
-    // 2. Standard { message: "..." }
+    // 2. Standard { message: "..." } or { msg: "..." }
     if (typeof responseBody.message === 'string' && responseBody.message.trim()) {
-      return responseBody.message;
+      return responseBody.message.trim();
+    }
+    if (typeof responseBody.msg === 'string' && responseBody.msg.trim()) {
+      return responseBody.msg.trim();
     }
     // 3. Validation errors array
     if (Array.isArray(responseBody.errors) && responseBody.errors.length > 0) {
       const first = responseBody.errors[0];
-      if (typeof first === 'string' && first.trim()) return first;
-      if (typeof first?.message === 'string' && first.message.trim()) return first.message;
-      if (typeof first?.msg === 'string' && first.msg.trim()) return first.msg;
+      if (typeof first === 'string' && first.trim()) return first.trim();
+      if (typeof first?.message === 'string' && first.message.trim()) return first.message.trim();
+      if (typeof first?.msg === 'string' && first.msg.trim()) return first.msg.trim();
     }
-    // 4. Nested data message { data: { message: "..." } }
-    if (responseBody.data && typeof responseBody.data.message === 'string' && responseBody.data.message.trim()) {
-      return responseBody.data.message;
+    // 4. Nested data message { data: { message: "..." } } or { data: "..." }
+    if (responseBody.data) {
+      if (typeof responseBody.data === 'string' && responseBody.data.trim()) {
+        return responseBody.data.trim();
+      }
+      if (typeof responseBody.data === 'object') {
+        if (typeof responseBody.data.message === 'string' && responseBody.data.message.trim()) {
+          return responseBody.data.message.trim();
+        }
+        if (typeof responseBody.data.error === 'string' && responseBody.data.error.trim()) {
+          return responseBody.data.error.trim();
+        }
+      }
     }
   }
   return `Request failed with status ${status}`;
@@ -179,6 +210,7 @@ class ApiClient {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          'X-Client-Type': 'mobile',
         },
         body: JSON.stringify({ refreshToken: this.refreshToken }),
       });
@@ -239,6 +271,9 @@ class ApiClient {
     if (!headers['Accept']) {
       headers['Accept'] = 'application/json';
     }
+    if (!headers['X-Client-Type']) {
+      headers['X-Client-Type'] = 'mobile';
+    }
 
     // Attach Bearer Token if available (always prefer current active token)
     if (this.token) {
@@ -252,11 +287,46 @@ class ApiClient {
     this.notifyLoading(cleanEndpoint, method);
 
     try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-        signal: controller.signal as any,
-      });
+      let response: Response;
+
+      try {
+        response = await fetch(url, {
+          ...options,
+          headers,
+          signal: controller.signal as any,
+        });
+      } catch (networkErr: any) {
+        if (networkErr?.name === 'AbortError') {
+          throw new ApiError(
+            'Request timed out. Please check your network connection.',
+            408,
+            'TIMEOUT'
+          );
+        }
+
+        // Only attempt fallback domain if the primary network request failed to connect
+        if (!isRetry) {
+          try {
+            const fallbackUrl = `${FALLBACK_BACKEND_URL}${cleanEndpoint}`;
+            response = await fetch(fallbackUrl, {
+              ...options,
+              headers,
+            });
+          } catch (fbNetErr: any) {
+            throw new ApiError(
+              'Unable to connect to the server. Please verify your internet connection.',
+              0,
+              'NETWORK_ERROR'
+            );
+          }
+        } else {
+          throw new ApiError(
+            'Unable to connect to the server. Please verify your internet connection.',
+            0,
+            'NETWORK_ERROR'
+          );
+        }
+      }
 
       clearTimeout(timeoutId);
 
@@ -264,9 +334,17 @@ class ApiClient {
       let responseBody: any = null;
 
       if (contentType.includes('application/json')) {
-        responseBody = await response.json();
+        try {
+          responseBody = await response.json();
+        } catch {
+          responseBody = null;
+        }
       } else {
-        responseBody = await response.text();
+        try {
+          responseBody = await response.text();
+        } catch {
+          responseBody = null;
+        }
       }
 
       if (!response.ok) {
@@ -278,7 +356,11 @@ class ApiClient {
           const isAuthEndpoint =
             cleanEndpoint.includes('/auth/login') ||
             cleanEndpoint.includes('/auth/refresh') ||
+            cleanEndpoint.includes('/auth/patient/check-eligibility') ||
+            cleanEndpoint.includes('/auth/patient/login') ||
             cleanEndpoint.includes('/auth/patient/verify-otp') ||
+            cleanEndpoint.includes('/auth/patient/login-mpin') ||
+            cleanEndpoint.includes('/auth/patient/register') ||
             cleanEndpoint.includes('/auth/logout');
 
           // If not an auth endpoint, not already a retry, and we have a refreshToken
@@ -340,8 +422,8 @@ class ApiClient {
                 });
               });
             }
-          } else if (isAuthEndpoint || isRetry || !this.refreshToken) {
-            // Unrecoverable 401 -> Session expired / invalid
+          } else if (!isAuthEndpoint && (isRetry || !this.refreshToken)) {
+            // Unrecoverable 401 -> Session expired / invalid (NEVER trigger for auth endpoints!)
             if (this.onUnauthorizedCallback) {
               this.onUnauthorizedCallback(errorMessage);
             }
@@ -362,27 +444,6 @@ class ApiClient {
       }
 
       return responseBody as T;
-    } catch (error: any) {
-      clearTimeout(timeoutId);
-
-      if (error.name === 'AbortError') {
-        throw new ApiError(
-          'Network request timed out. Please check your connection and server status.',
-          408,
-          'TIMEOUT'
-        );
-      }
-
-      if (error instanceof ApiError) {
-        throw error;
-      }
-
-      // Network unreachable / Server offline
-      throw new ApiError(
-        error.message || 'Unable to connect to the backend server. Please verify network.',
-        0,
-        'NETWORK_ERROR'
-      );
     } finally {
       clearTimeout(timeoutId);
       this.activeRequests = Math.max(0, this.activeRequests - 1);
